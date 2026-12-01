@@ -4,17 +4,22 @@ GitHub Pages sends files to the browser. The browser runs the game and draws it 
 
 ```mermaid
 flowchart TD
-    gen["tools/genlevels.cjs (local)"] -->|writes| maps["levels.js"]
-    maps -->|commit with the game files| main["main: repository root"]
+    gen["tools/genlevels.cjs (local)"] -->|writes| maps["Local levels.js"]
+    maps -->|review and merge with the game files| main["main: root with .nojekyll"]
     main -->|publish| pages["GitHub Pages"]
-    pages -->|serve| page["index.html in the browser"]
-    page --> game["game.js"]
+    pages --> page["index.html in the browser"]
+    pages --> old["v1/index.html and its own files"]
+    page --> css["style.css and level-editor.css"]
+    page --> inputs["levels.js, terrain.js, hazards.js"]
+    inputs -->|maps and rules| game["game.js"]
+    page --> game
     page --> editor["level-editor.js"]
     page --> look["customizer.js"]
-    editor --> data["level-data.js"]
-    game --> save["Browser storage"]
-    data --> save
-    look --> save
+    editor -->|uses| data["level-data.js"]
+    data -->|checks routes with| rules["level-rules.js"]
+    game -->|campaign| save["Browser storage"]
+    data -->|drafts| save
+    look -->|look| save
 ```
 
 ## Find the code

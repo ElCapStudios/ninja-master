@@ -5,7 +5,7 @@
 ## How to play
 
 1. Press **Space** or tap the title screen to open **WORLD MAP**.
-2. Select **GREEN WOODS**, then **EXPLORE**. Select **Green Start**, then **PLAY**. On a keyboard, use Left and Right to select. Press **Enter** to confirm each choice.
+2. On your first visit, **GREEN WOODS** is selected. Tap **EXPLORE** or press **Enter**. On the next screen, tap **PLAY** or press **Enter** to start **Green Start**. To select a different open world or level, use the map dots or the Left and Right arrows.
 3. Use these controls from [`game.js`](game.js) and [`index.html`](index.html):
 
 | Action | Keyboard | Touch screen |
@@ -29,17 +29,17 @@ For a local web address, run this command from the folder that contains `index.h
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8000/>. Press Ctrl+C in the terminal to stop the server. The local site does not use your live game save.
+Open <http://localhost:8000/>. Use the same address and port each time to keep your local saves. The local site does not use your live game save. Press Ctrl+C in the terminal to stop the server.
 
 ## Publish and check the live game
 
-GitHub Pages publishes the **root of `main`**, not `docs/`. The empty [`.nojekyll`](.nojekyll) file tells Pages to skip Jekyll. Open a pull request for a change. The pull request does not publish the change. A merge to `main` starts the **pages build and deployment** run in [Actions](https://github.com/ElCapStudios/ninja-master/actions).
+GitHub Pages publishes the **root of `main`**, not `docs/`. The empty [`.nojekyll`](.nojekyll) file tells Pages to skip Jekyll. A merge to `main` starts **pages build and deployment** in [Actions](https://github.com/ElCapStudios/ninja-master/actions). A direct push to `main` can also publish the game. Use a pull request for review. Opening it does not change the live site.
 
 After that run succeeds, open the [live game](https://elcapstudios.github.io/ninja-master/). Start **Green Start**. Move, jump, then pause. Look for **PAUSED**. Resume play. A successful deployment alone does not test the controls. If a step fails, use the [runbook](docs/RUNBOOK.md).
 
 ## Editor and game checks
 
-Run these commands from the repository root with Node.js. They need no package install and do not write game files.
+Run these commands from the repository root with Node.js. They need no package install and do not write game files. Leave `GAME_SOURCE_REF` unset: the game check should start with `Game source: worktree`.
 
 ```sh
 node tools/checkgame.cjs
@@ -59,6 +59,6 @@ For changes to the controls or screens, use the matching browser check if Playwr
 | Level editor | `node tools/checkeditor-browser.cjs` |
 | Editor, look picker and pause together | `node tools/checkintegration-browser.cjs` |
 
-These checks open local files, not the live site. If needed, set `PLAYWRIGHT_MODULE` to an installed Playwright module. To keep test images outside the repository, set `EDITOR_ARTIFACTS` for the editor check or `BROWSER_CHECK_OUTPUT` for the other two.
+These checks open local files, not the live site. If needed, set `PLAYWRIGHT_MODULE` to an installed Playwright module. The editor check writes results to a temporary folder unless `EDITOR_ARTIFACTS` names one. The other checks save images only if `BROWSER_CHECK_OUTPUT` names a folder. Use a folder outside the repository.
 
 For the file map and the reasons behind the design, see [Architecture](docs/ARCHITECTURE.md).

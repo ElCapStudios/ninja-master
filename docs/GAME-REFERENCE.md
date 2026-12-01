@@ -26,7 +26,7 @@ Select **MY NINJA** on a menu or while paused. Choose colours and headwear. **Ap
 ## Make a level
 
 1. Select **MAKE LEVEL**. Choose a tile and paint the grid. For keyboard input, focus the grid. Use the arrows to move and Space to paint. **Undo** restores the last edit.
-2. Place one **Start** and one **Flag** on a floor or ladder. Keep them away from the top and side edges. Select **Test level**. If you see a path warning, try the route yourself.
+2. Place one **Start** and one **Flag** on a floor or ladder. Keep them away from the top and side edges. Select **Test level**. If you see a path warning, adjust the level or select **Test anyway** to try the route yourself.
 3. Select **EDIT LEVEL** to return to the draft. Choose one of the three device slots. Select **Save draft**. Check the save message before you close the page.
 
 The [editor](../level-editor.js) uses a grid with 24 columns and 17 rows. Its [tile list and limits](../level-data.js) are separate from the campaign maps.
