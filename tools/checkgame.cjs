@@ -69,6 +69,7 @@ function game(save, options = {}) {
   doc.documentElement = node('html');
   const storage = options.storage || new Map(save ? [['ninjaMasterSaveV2', JSON.stringify(save)]] : []);
   if (options.lookRaw !== undefined) storage.set('ninjaMasterLookV1', options.lookRaw);
+  if (options.audio) win.AudioContext = function () { return options.audio; };
   const sandbox = {
     window: win, document: doc, console: console,
     localStorage: {
@@ -90,6 +91,7 @@ function game(save, options = {}) {
   sandbox.NinjaTerrain = win.NinjaTerrain;
   const customizerLoaded = source('index.html').includes('<script src="customizer.js"></script>');
   if (customizerLoaded) vm.runInContext(source('customizer.js'), context);
+  if (!options.noMusic && source('index.html').includes('<script src="music.js"></script>')) vm.runInContext(source('music.js'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'hazards.js'), 'utf8'), context);
   sandbox.NinjaHazards = win.NinjaHazards;
   for (const file of ['level-rules.js', 'level-data.js']) {
@@ -98,6 +100,7 @@ function game(save, options = {}) {
   const exports = `window.CHECK = {
     update: update, render: render, goMode: goMode, startLevel: startLevel,
     updatePlayer: updatePlayer, doJump: doJump, resolveY: resolveY, drawNinja: drawNinja,
+    songNow: typeof songNow === 'function' ? songNow : null, frame: frame,
     updateCoins: updateCoins, get coins() { return coins; },
     breakBlock: breakBlock, chipBlock: typeof chipBlock === 'function' ? chipBlock : null,
     doBlast: doBlast, damageEnemy: damageEnemy, enemyShoot: enemyShoot,
@@ -141,6 +144,19 @@ function customizer(g = game()) {
   g.apply = function () { g.node('customizer-apply').fire('click'); };
   g.close = function () { g.node('customizer-back').fire('click'); };
   return g;
+}
+
+/* A sound clock that logs each note, so the music can be checked in silence. */
+function fakeAudio() {
+  const notes = [], silent = { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
+  function source() {
+    return { frequency: silent, connect() {}, start(t) { notes.push({ from: t }); }, stop(t) { notes[notes.length - 1].to = t; } };
+  }
+  return { notes, currentTime: 0, sampleRate: 8000, state: 'running', destination: {},
+    createGain: () => ({ gain: silent, connect() {}, disconnect() {} }),
+    createOscillator: source, createBufferSource: source,
+    createBuffer: (c, n) => ({ getChannelData: () => new Float32Array(n) }),
+    resume() { this.state = 'running'; }, suspend() { this.state = 'suspended'; } };
 }
 
 function arena() {
@@ -824,6 +840,98 @@ const tests = {
     const name = g.draws.filter(d => d[0] === 'text' && (d[1] === 'ROCKET' || d[1] === 'x6'));
     assert.ok(name.length >= 2, 'weapon name and ammo are drawn');
     assert.ok(name.every(d => d[3] < 80), 'drawn at the top of the picture');
+  },
+  'the sound button steps through three choices and is remembered': function () {
+    const storage = new Map();
+    let g = game(null, { storage });
+    const button = () => g.node('btn-sound').textContent;
+    assert.equal(button(), 'SOUND ON');
+    for (const [label, saved] of [['NO MUSIC', 'effects'], ['SOUND OFF', 'off'], ['SOUND ON', 'all'], ['NO MUSIC', 'effects']]) {
+      g.node('btn-sound').fire('click');
+      assert.equal(button(), label);
+      assert.equal(storage.get('ninjaMasterSoundV1'), saved);
+      g = game(null, { storage });
+      assert.equal(button(), label, 'remembered after a reload');
+      assert.match(g.node('btn-sound').attributes['aria-label'], new RegExp('^' + label));
+    }
+    storage.set('ninjaMasterSoundV1', 'junk'); g = game(null, { storage }); assert.equal(button(), 'SOUND ON');
+    g = game(null, { failRead: true, failWrite: true });
+    g.node('btn-sound').fire('click'); assert.equal(button(), 'NO MUSIC', 'works with storage blocked');
+  },
+  'each tune has whole bars and its notes stay in a comfortable range': function () {
+    const tunes = game().win.NinjaMusic;
+    assert.equal(tunes.worldSongs.length, 8);
+    for (const name of ['menu', 'boss', ...tunes.worldSongs]) {
+      const song = tunes.songs[name];
+      assert.ok(song, 'missing tune ' + name);
+      for (const part of ['a', 'b']) {
+        assert.match(song[part].tune, /^[0-9.-]{8}(\|[0-9.-]{8}){3}$/, name + ' ' + part);
+        assert.notEqual(song[part].tune[0], '-', 'nothing to hold yet');
+        assert.equal(song[part].low.length, 4);
+      }
+      assert.match(song.bass, /^[xo5.]{8}$/); assert.match(song.drum, /^[khs.]{8}$/);
+      const notes = tunes.score(name).flat();
+      for (const n of notes.filter(n => n.midi !== undefined)) {
+        assert.ok(n.midi >= 40 && n.midi <= 96, name + ' note ' + n.midi);
+      }
+    }
+  },
+  'music follows the screen, the world and the boss': function () {
+    const g = game(), song = () => { g.t.frame(0); return g.t.songNow(); };
+    const worlds = ['woods', 'frost', 'sand', 'fire', 'dark', 'sky', 'cave', 'iron'];
+    assert.equal(song(), 'menu');
+    for (let w = 0; w < 8; w++) {
+      g.n.goTo(w, 0); assert.equal(song(), worlds[w]);
+      g.n.goTo(w, 5); assert.equal(song(), worlds[w], 'the boss is still far away');
+      g.n.player.x = g.n.boss.x - 200; assert.equal(song(), 'boss');
+      g.n.player.x = g.n.boss.x - 900; assert.equal(song(), 'boss', 'the fight has started');
+      g.t.damageEnemy(g.n.boss, 99, 'stomp'); assert.equal(song(), '', 'leave room for the win jingle');
+    }
+    for (const mode of ['clear', 'gameover', 'editor']) { g.t.goMode(mode); assert.equal(song(), ''); }
+    for (const mode of ['worlds', 'levels', 'shop', 'code', 'win']) { g.t.goMode(mode); assert.equal(song(), 'menu'); }
+  },
+  'music keeps time, never rushes after a gap, and stops when it is switched off': function () {
+    const audio = fakeAudio(), g = game(null, { audio });
+    let now = 0;
+    function run(seconds) { for (let i = 0; i < seconds * 60; i++) { now += 1000 / 60; audio.currentTime += 1 / 60; g.t.frame(now); } }
+    run(1); assert.equal(audio.notes.length, 0, 'no sound before the first tap');
+    g.node('game').fire('pointerdown', { clientX: 5, clientY: 5 }); run(4);
+    assert.equal(g.n.song, 'menu');
+    assert.ok(audio.notes.length > 10);
+    assert.ok(audio.notes.every(n => n.to > n.from));
+    const playing = t => audio.notes.filter(n => n.from <= t && n.to > t).length;
+    for (let t = 1; t < 5; t += 0.05) assert.ok(playing(t) <= 6, 'too many notes at once');
+    let count = audio.notes.length;
+    audio.currentTime += 600; g.t.frame(now += 16);
+    assert.ok(audio.notes.length - count < 8, 'a ten minute gap must not play ten minutes of notes at once');
+    g.n.goTo(0); g.n.enemies.length = 0; run(1); assert.equal(g.n.song, 'woods');
+    g.key('KeyP'); assert.equal(audio.state, 'suspended');
+    g.key('KeyP'); assert.equal(audio.state, 'running'); assert.equal(g.n.song, 'woods', 'the tune carries on');
+    audio.state = 'interrupted'; g.key('ArrowRight'); assert.equal(audio.state, 'running', 'sound returns after an iPad call');
+    g.node('btn-sound').fire('click'); run(0.5); assert.equal(g.n.song, '');
+    count = audio.notes.length; run(2); assert.equal(audio.notes.length, count, 'NO MUSIC is silent when nothing happens');
+    g.node('btn-sound').fire('click'); g.t.killPlayer(); run(1);
+    assert.equal(audio.notes.length, count, 'SOUND OFF stops effects too');
+  },
+  'the game still runs when an older cached page has no music file': function () {
+    const g = game(); assert.ok(g.win.NinjaMusic);
+    const old = game(null, { noMusic: true });
+    old.n.goTo(0); old.t.frame(0); old.t.frame(200);
+    assert.equal(old.n.game.mode, 'play'); assert.equal(old.n.song, '');
+  },
+  'the offline copy lists every file that the page loads': function () {
+    const sw = source('sw.js');
+    const listed = [...sw.match(/const FILES = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+    const manifest = JSON.parse(source('manifest.webmanifest'));
+    const wanted = manifest.icons.map(i => i.src);
+    for (const [page, dir] of [['index.html', ''], ['v1/index.html', 'v1/']]) {
+      const html = source(page);
+      for (const m of html.matchAll(/<(?:script|link)[^>]*\b(?:src|href)="(?!data:|http)([^"]+)"/g)) wanted.push(dir + m[1]);
+      wanted.push(page);
+    }
+    assert.ok(wanted.length > 15);
+    for (const file of wanted) assert.ok(listed.includes(file), 'sw.js must keep ' + file);
+    for (const file of listed.filter(f => !f.endsWith('/'))) assert.ok(fs.existsSync(path.join(root, file)), 'sw.js lists a missing file: ' + file);
   },
   'big hits freeze simulation briefly, and pause still works': function () {
     const g = game(); g.n.goTo(5);

@@ -17,6 +17,10 @@
 | Dig | Hold C. Use Up or Down to aim. | Hold DIG. Use JUMP or the down button to aim. |
 | Pause or resume | P or Escape | PAUSE or RESUME |
 
+The sound button has three settings: **SOUND ON**, **NO MUSIC** (effects only) and **SOUND OFF**. The browser remembers your choice.
+
+Open the live game once with the internet on. After that, it also opens with no internet. To put it on a tablet, use **Add to Home Screen** in the browser menu. On an iPad, the icon keeps its own save. It does not see the progress from Safari. Use a [world code](docs/GAME-REFERENCE.md#find-a-world) to open the worlds again. Coins, gems and medals do not move.
+
 Select **MAKE LEVEL** on the title or map screen to make your own level. Use **Save draft** before you close it. Your progress and drafts stay in this browser. See the [game reference](docs/GAME-REFERENCE.md) for world codes, items and level tiles.
 
 ## Run locally
@@ -58,7 +62,8 @@ For changes to the controls or screens, use the matching browser check if Playwr
 | Ninja look picker | `node tools/checkcustomizer-browser.cjs` |
 | Level editor | `node tools/checkeditor-browser.cjs` |
 | Editor, look picker and pause together | `node tools/checkintegration-browser.cjs` |
+| Offline play, or the list of game files | `node tools/checkoffline-browser.cjs` |
 
-These checks open local files, not the live site. If needed, set `PLAYWRIGHT_MODULE` to an installed Playwright module. The editor check writes results to a temporary folder unless `EDITOR_ARTIFACTS` names one. The other checks save images only if `BROWSER_CHECK_OUTPUT` names a folder. Use a folder outside the repository.
+These checks use local files, not the live site. The offline check serves them from a temporary local address. If needed, set `PLAYWRIGHT_MODULE` to an installed Playwright module. The editor check writes results to a temporary folder unless `EDITOR_ARTIFACTS` names one. The other checks save images only if `BROWSER_CHECK_OUTPUT` names a folder. Use a folder outside the repository.
 
 For the file map and the reasons behind the design, see [Architecture](docs/ARCHITECTURE.md).
