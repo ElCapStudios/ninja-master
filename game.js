@@ -91,12 +91,14 @@
   var Sound = {
     ac: null,
     on: true,
+    music: true,
     init: function () {
       if (!this.ac) {
         var AC = window.AudioContext || window.webkitAudioContext;
         if (AC) { this.ac = new AC(); }
       }
-      if (this.ac && this.ac.state === 'suspended' && !(game && game.mode === 'paused')) { this.ac.resume(); }
+      /* An iPad can also say 'interrupted' after a call or an app switch. */
+      if (this.ac && this.ac.state !== 'running' && !(game && game.mode === 'paused')) { this.ac.resume(); }
     },
     tone: function (freq, dur, type, vol, sweepTo) {
       if (!this.on || !this.ac || (game && game.mode === 'paused')) { return; }
@@ -147,6 +149,22 @@
       notes.forEach(function (n, i) { setTimeout(function () { s.tone(n, 0.22, 'sawtooth', 0.11); }, i * 150); });
     }
   };
+
+  /* The tunes live in music.js. A browser can briefly pair an older cached
+     page with this file, so the game must also run without them. */
+  var tunes = window.NinjaMusic;
+  var music = tunes ? tunes.player() : null;
+
+  /* Which tune fits this moment. '' is silence, so a jingle stands alone. */
+  function songNow() {
+    if (!Sound.music) { return ''; }
+    if (game.mode === 'paused') { return music.song; }
+    if (isMenuMode() || game.mode === 'win') { return 'menu'; }
+    if (game.mode !== 'play' && game.mode !== 'dead') { return ''; }
+    if (boss && boss.alive && Math.abs(boss.x - player.x) < VIEW_W) { level.fight = true; }
+    if (level.fight) { return boss.alive ? 'boss' : ''; }
+    return tunes.worldSongs[game.world];
+  }
 
   /* ---------------- input ---------------- */
 
@@ -346,10 +364,32 @@
   }, { once: true, passive: true });
 
   var soundBtn = document.getElementById('btn-sound');
+  var SOUND_KEY = 'ninjaMasterSoundV1';
+  var SOUND_MODES = {
+    all: { label: 'SOUND ON', next: 'effects' },
+    effects: { label: 'NO MUSIC', next: 'off' },
+    off: { label: 'SOUND OFF', next: 'all' }
+  };
+  var soundMode = 'all';
+
+  function setSound(mode) {
+    soundMode = mode;
+    Sound.on = mode !== 'off';
+    Sound.music = mode === 'all';
+    soundBtn.textContent = SOUND_MODES[mode].label;
+    soundBtn.setAttribute('aria-label', SOUND_MODES[mode].label + '. Press to change.');
+  }
+
+  function loadSound() {
+    var saved = null;
+    try { saved = localStorage.getItem(SOUND_KEY); } catch (e) { /* start with sound on */ }
+    setSound(saved === 'effects' || saved === 'off' ? saved : 'all');
+  }
+
   soundBtn.addEventListener('click', function () {
     Sound.init();
-    Sound.on = !Sound.on;
-    soundBtn.textContent = Sound.on ? 'SOUND ON' : 'SOUND OFF';
+    setSound(SOUND_MODES[soundMode].next);
+    try { localStorage.setItem(SOUND_KEY, soundMode); } catch (e) { /* it still works for this visit */ }
   });
 
   var fullBtn = document.getElementById('btn-full');
@@ -1724,7 +1764,7 @@
     releaseControls();
     syncControls();
     if (m === 'worlds' || m === 'levels') { menu.walk = m === 'worlds' ? menu.world : menu.level; }
-    if (Sound.ac && Sound.ac.state === 'suspended' && m !== 'paused') { Sound.ac.resume(); }
+    if (Sound.ac && Sound.ac.state !== 'running' && m !== 'paused') { Sound.ac.resume(); }
   }
 
   function syncControls() {
@@ -1803,7 +1843,7 @@
     last = 0;
     if (Sound.ac) {
       if (paused && Sound.ac.state === 'running') { Sound.ac.suspend(); }
-      else if (!paused && Sound.ac.state === 'suspended') { Sound.ac.resume(); }
+      else if (!paused && Sound.ac.state !== 'running') { Sound.ac.resume(); }
     }
   }
 
@@ -6856,6 +6896,7 @@
     var guard = 0;
     while (acc >= STEP && guard < 5) { acc -= STEP; update(); guard++; }
     if (acc > STEP * 5) { acc = 0; }
+    if (music) { music.tick(Sound.ac, songNow()); }
     render();
   }
 
@@ -6924,10 +6965,12 @@
     medalsOf: medalsOf,
     giveCoins: function (n) { if (!customLevel) { progress.coins += n | 0; saveProgress(); } },
     freeze: function (i, f) { return freezeEnemy(enemies[i], f === undefined ? 330 : f); },
-    openShop: openShop
+    openShop: openShop,
+    get song() { return music ? music.song : ''; }
   };
 
   loadProgress();
+  loadSound();
   window.NinjaLooks.init({
     isGold: function () { return has('gold'); },
     onOpen: function () {
