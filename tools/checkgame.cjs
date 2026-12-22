@@ -705,6 +705,126 @@ const tests = {
     g.key('KeyP'); g.doc.hidden = true; g.doc.fire('visibilitychange');
     assert.equal(g.n.game.mode, 'paused');
   },
+  'the flag stays shut until each of the eight bosses is beaten': function () {
+    for (let world = 0; world < 8; world++) {
+      const g = game(); g.n.goTo(world, 5);
+      const flag = g.n.flag, boss = g.n.boss;
+      function touchFlag() {
+        Object.assign(g.n.player, { x: flag.x, y: flag.y + 32, vx: 0, vy: 0, invuln: 999 });
+        g.tick();
+      }
+      touchFlag();
+      assert.equal(g.n.game.mode, 'play', boss.bossName + ' cannot be skipped');
+      assert.ok(g.draws.some(d => d[0] === 'text' && d[1] === 'BEAT THE BOSS FIRST'), 'say why');
+      g.t.damageEnemy(boss, boss.hp, 'stomp');
+      for (let i = 0; i < 200 && g.n.game.mode === 'play'; i++) g.tick();
+      assert.equal(g.n.game.mode, 'clear', boss.bossName + ' beaten ends the level');
+    }
+  },
+  'a shot still in the air cannot undo a boss win': function () {
+    const g = game(); g.n.goTo(5); g.n.game.hearts = 1;
+    g.t.damageEnemy(g.n.boss, 99, 'stomp');
+    for (let i = 0; i < 200 && g.n.game.mode === 'play'; i++) {
+      const p = g.n.player; p.invuln = 0;
+      g.t.bones.push({ kind: 'bone', x: p.x, y: p.y, w: 6, h: 6, vx: 0, vy: 0, g: 0, rot: 0 });
+      g.tick();
+    }
+    assert.equal(g.n.game.mode, 'clear');
+    assert.equal(g.n.game.hearts, 1);
+    assert.equal(g.n.game.noHit, true, 'the NO HIT medal is safe too');
+  },
+  'closing the page on LEVEL CLEAR keeps the unlock with the coins': function () {
+    const g = game(); g.n.goTo(0); g.n.game.runCoins = 7;
+    g.t.goMode('clear'); g.tick();
+    const saved = game(null, { storage: g.storage }).n.progress;
+    assert.equal(saved.coins, 7);
+    assert.equal(saved.max, 1, 'the next level is open');
+  },
+  'game over and win screens save once, not every frame': function () {
+    for (const mode of ['gameover', 'win']) {
+      const g = game(); g.n.goTo(0); g.n.game.score = 40;
+      let writes = 0;
+      const set = g.storage.set;
+      g.storage.set = function (k, v) { writes++; return set.call(this, k, v); };
+      g.t.goMode(mode); g.tick(120);
+      assert.ok(writes <= 1, mode + ' wrote the save ' + writes + ' times in two seconds');
+      if (mode === 'gameover') assert.equal(JSON.parse(g.storage.get('ninjaMasterSaveV2')).best, 40);
+    }
+  },
+  'the BOSS code opens levels but never takes a finished game back': function () {
+    for (const [before, after] of [[0, 47], [48, 48]]) {
+      const g = game({ v: 4, max: before }); g.t.goMode('code');
+      for (const c of 'BOSS') g.key('Key' + c);
+      g.key('Enter');
+      assert.equal(g.n.game.mode, 'worlds');
+      assert.equal(g.n.progress.max, after);
+    }
+  },
+  'P is a letter on the code screen': function () {
+    const g = game(); g.t.goMode('code'); g.key('KeyP');
+    assert.equal(g.n.game.mode, 'code');
+    assert.equal(g.n.menu.code[0], 'P');
+    g.key('Escape'); assert.equal(g.n.game.mode, 'worlds');
+  },
+  'browser shortcuts do not leave a key held down': function () {
+    const g = game(); g.n.goTo(0);
+    g.win.fire('keydown', { code: 'ArrowRight' }); assert.equal(g.n.input.right, true);
+    g.win.fire('keydown', { code: 'MetaLeft', metaKey: true });
+    g.win.fire('keydown', { code: 'KeyA', metaKey: true });
+    g.win.fire('keydown', { code: 'KeyC', ctrlKey: true });
+    assert.ok(Object.values(g.n.input).every(v => v === false));
+    g.win.fire('keydown', { code: 'ArrowRight', ctrlKey: true });
+    assert.equal(g.n.input.right, true, 'a finger resting on Ctrl does not stop play');
+  },
+  'mouse clicks let go of toolbar buttons, key presses keep their place': function () {
+    const g = game(); g.n.goTo(0);
+    let blurred;
+    for (const id of ['btn-sound', 'btn-full', 'custom-retry', 'btn-menu', 'btn-customizer']) {
+      g.node(id).blur = function () { blurred = id; };
+    }
+    g.doc.documentElement.requestFullscreen = function () {};
+    for (const id of ['btn-sound', 'btn-full', 'custom-retry']) {
+      blurred = ''; g.node(id).fire('click', { detail: 0 }); assert.equal(blurred, '', id + ' by key');
+      g.node(id).fire('click', { detail: 1 }); assert.equal(blurred, id, id + ' by mouse');
+    }
+    blurred = ''; g.node('btn-menu').fire('click');
+    assert.equal(blurred, 'btn-menu', 'Enter on RESUME must not press MENU again');
+    assert.equal(g.n.game.mode, 'paused');
+    g.key('Enter'); assert.equal(g.n.game.mode, 'play');
+    g.node('btn-customizer').fire('click'); blurred = '';
+    g.node('customizer-back').fire('click', { detail: 1 });
+    assert.equal(blurred, 'btn-customizer');
+  },
+  'one thumb slides between left and right without lifting': function () {
+    const g = game(); g.n.goTo(0);
+    const left = g.node('btn-left'), right = g.node('btn-right');
+    left.getBoundingClientRect = () => ({ left: 10, right: 80 });
+    right.getBoundingClientRect = () => ({ left: 160, right: 230 });
+    const held = () => [g.n.input.left, g.n.input.right].map(Number).join('');
+    left.fire('pointerdown', { pointerId: 1, clientX: 40 }); assert.equal(held(), '10');
+    left.fire('pointermove', { pointerId: 1, clientX: 190 }); assert.equal(held(), '01');
+    left.fire('pointermove', { pointerId: 1, clientX: 50 }); assert.equal(held(), '10');
+    left.fire('pointerup', { pointerId: 1 }); assert.equal(held(), '00');
+    left.fire('pointermove', { pointerId: 1, clientX: 190 }); assert.equal(held(), '00');
+    right.fire('pointerdown', { pointerId: 2, clientX: 190 }); assert.equal(held(), '01');
+    g.node('btn-pause').fire('click'); g.tick(); g.node('btn-pause').fire('click'); g.tick();
+    right.fire('pointermove', { pointerId: 2, clientX: 40 });
+    assert.equal(held(), '00', 'a thumb held through a pause must press again');
+  },
+  'the old game link is hidden during a run': function () {
+    const g = game(), link = g.node('link-v1');
+    g.t.goMode('title'); assert.equal(link.hidden, false);
+    g.n.goTo(0); assert.equal(link.hidden, true);
+    g.key('KeyP'); assert.equal(link.hidden, true, 'a paused run is still a run');
+    g.t.goMode('levels'); assert.equal(link.hidden, false);
+  },
+  'weapon and ammo stay clear of the bottom thumb buttons': function () {
+    const g = game(); g.n.goTo(0); g.n.giveWeapon('rocket');
+    g.n.player.y = 0; g.n.player.x = 300; g.tick(90);
+    const name = g.draws.filter(d => d[0] === 'text' && (d[1] === 'ROCKET' || d[1] === 'x6'));
+    assert.ok(name.length >= 2, 'weapon name and ammo are drawn');
+    assert.ok(name.every(d => d[3] < 80), 'drawn at the top of the picture');
+  },
   'big hits freeze simulation briefly, and pause still works': function () {
     const g = game(); g.n.goTo(5);
     g.t.damageEnemy(g.n.boss, 2, 'shot');
