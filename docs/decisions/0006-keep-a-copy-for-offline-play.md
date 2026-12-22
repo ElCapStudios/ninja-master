@@ -8,4 +8,6 @@ Players use tablets that can lose the internet. The browser must open the game w
 
 The cost is a second list of files. Add each new game file to `FILES` in `sw.js`. The [game check](../../tools/checkgame.cjs) fails if a file that a page loads is missing from that list. A service worker also stays in the browser after its file is removed from the site. See [Roll back a bad change](../RUNBOOK.md#roll-back-a-bad-change).
 
+On an iPad, the home screen icon and Safari each have their own browser storage. A player who moves to the icon starts with an empty save. This was seen on a simulated iPad with iOS 27.
+
 A copy opened from a folder does not use the service worker. This keeps [0002](0002-publish-static-files.md) true.

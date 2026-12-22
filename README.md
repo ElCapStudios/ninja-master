@@ -19,7 +19,7 @@
 
 The sound button has three settings: **SOUND ON**, **NO MUSIC** (effects only) and **SOUND OFF**. The browser remembers your choice.
 
-Open the live game once with the internet on. After that, it also opens with no internet. To put it on a tablet, use **Add to Home Screen** in the browser menu.
+Open the live game once with the internet on. After that, it also opens with no internet. To put it on a tablet, use **Add to Home Screen** in the browser menu. On an iPad, the icon keeps its own save. It does not see the progress from Safari. Use a [world code](docs/GAME-REFERENCE.md#find-a-world) to open the worlds again. Coins, gems and medals do not move.
 
 Select **MAKE LEVEL** on the title or map screen to make your own level. Use **Save draft** before you close it. Your progress and drafts stay in this browser. See the [game reference](docs/GAME-REFERENCE.md) for world codes, items and level tiles.
 
