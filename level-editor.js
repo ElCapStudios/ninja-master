@@ -80,12 +80,13 @@
     if (message) { status(message); }
     el('editor-test').focus();
   }
-  function close() {
+  function close(e) {
     stroke = null;
     panel.hidden = true;
     el('stage').hidden = false;
     ninja.closeEditor();
-    el('btn-editor').focus();
+    /* After a mouse click, Space must play and not open this editor again. */
+    if (!(e && e.detail > 0)) { el('btn-editor').focus(); }
   }
   function withStorage(action) {
     try { return action(window.localStorage); }

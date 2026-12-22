@@ -34,6 +34,7 @@
   var issue = '';
   var hooks, dialog, button, status, preview;
   var radios = [];
+  var clicked = false;
 
   function copy(look) {
     return { suit: look.suit, headband: look.headband, belt: look.belt, headwear: look.headwear };
@@ -170,9 +171,18 @@
       redraw();
       message(issue || 'Default look in preview. Choose Apply look to keep it.', !!issue);
     });
-    document.getElementById('customizer-back').addEventListener('click', function () { dialog.close(); });
+    document.getElementById('customizer-back').addEventListener('click', function (e) {
+      clicked = e.detail > 0;
+      dialog.close();
+    });
     dialog.addEventListener('cancel', function (e) { e.preventDefault(); dialog.close(); });
-    dialog.addEventListener('close', function () { hooks.onClose(); button.focus(); });
+    dialog.addEventListener('close', function () {
+      hooks.onClose();
+      /* Keyboard players go back to the button. After a mouse click, let go
+         of it, or Space would open this picker again and not play. */
+      if (clicked) { button.blur(); } else { button.focus(); }
+      clicked = false;
+    });
   }
 
   function palette(look) {

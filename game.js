@@ -183,8 +183,12 @@
           'btn-pause', 'btn-menu', 'btn-sound', 'btn-full'].some(function (id) {
             return e.target === document.getElementById(id);
           }))) { return; }
+    /* A Mac sends no key-up for a letter pressed with Command, so the ninja
+       would keep running. Leave browser shortcuts to the browser. */
+    if (e.metaKey) { releaseControls(); return; }
+    if (e.ctrlKey && /^Key/.test(e.code)) { return; }
     Sound.init();
-    if (e.code === 'KeyP' || e.code === 'Escape') {
+    if ((e.code === 'KeyP' && game.mode !== 'code') || e.code === 'Escape') {
       e.preventDefault();
       if (!e.repeat) {
         if (game.mode === 'play' || game.mode === 'paused') { pauseEdge = true; }
@@ -237,6 +241,7 @@
   function releaseControls() {
     input.left = input.right = input.jumpHeld = input.throwHeld = input.digHeld = false;
     input.up = input.down = false;
+    steering = {};
     jumpBuffer = 0;
     clearEdges();
     document.querySelectorAll('.held').forEach(function (el) { el.classList.remove('held'); });
@@ -257,12 +262,12 @@
       Sound.init();
       if (el.setPointerCapture) { try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } }
       el.classList.add('held');
-      onDown();
+      onDown(e);
     });
     var release = function (e) {
       if (e) { e.preventDefault(); }
       el.classList.remove('held');
-      onUp();
+      onUp(e);
     };
     el.addEventListener('pointerup', release);
     el.addEventListener('pointercancel', release);
@@ -270,13 +275,33 @@
     el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
-  bindHold(document.getElementById('btn-left'),
-    function () { input.left = true; navEdge = -1; confirmEdge = true; },
-    function () { input.left = false; });
+  /* One thumb can slide between left and right without lifting. Each finger
+     steers the side it is on now, not the button where it started. */
+  var leftBtn = document.getElementById('btn-left');
+  var rightBtn = document.getElementById('btn-right');
+  var steering = {};
 
-  bindHold(document.getElementById('btn-right'),
-    function () { input.right = true; navEdge = 1; confirmEdge = true; },
-    function () { input.right = false; });
+  function steer() {
+    input.left = input.right = false;
+    for (var id in steering) { input[steering[id]] = true; }
+    leftBtn.classList.toggle('held', input.left);
+    rightBtn.classList.toggle('held', input.right);
+  }
+
+  function bindSteer(el, side, nav) {
+    bindHold(el,
+      function (e) { steering[e.pointerId] = side; navEdge = nav; confirmEdge = true; steer(); },
+      function (e) { delete steering[e.pointerId]; steer(); });
+    el.addEventListener('pointermove', function (e) {
+      if (!steering[e.pointerId]) { return; }
+      var middle = (leftBtn.getBoundingClientRect().left + rightBtn.getBoundingClientRect().right) / 2;
+      steering[e.pointerId] = e.clientX < middle ? 'left' : 'right';
+      steer();
+    });
+  }
+
+  bindSteer(leftBtn, 'left', -1);
+  bindSteer(rightBtn, 'right', 1);
 
   bindHold(document.getElementById('btn-jump'),
     function () { input.jumpHeld = true; input.up = true; jumpBuffer = 8; confirmEdge = true; },
@@ -348,13 +373,20 @@
   if (menuBtn) {
     menuBtn.addEventListener('click', function () {
       Sound.init();
+      /* Let go first, or Enter on RESUME would press MENU again and quit. */
+      menuBtn.blur();
       if (game.mode === 'play') { setPaused(true); return; }
       if (game.mode === 'paused') { leaveLevel(); return; }
       escEdge = true;
       backEdge = true;
-      menuBtn.blur();
     });
   }
+
+  /* A mouse click leaves the button selected, so the next Space would press
+     it again and not jump. A key press has detail 0 and keeps its place. */
+  [soundBtn, fullBtn, document.getElementById('custom-retry')].forEach(function (el) {
+    el.addEventListener('click', function (e) { if (e.detail > 0) { el.blur(); } });
+  });
 
   /* ---------------- helpers ---------------- */
 
@@ -1465,6 +1497,8 @@
   }
 
   function hurtPlayer(fromX) {
+    /* The boss is beaten. A shot still in the air cannot undo the win. */
+    if (bossDown > 0) { return; }
     if (player.invuln > 0 || player.starT > 0 || player.dying) { return; }
     game.hearts--;
     game.noHit = false;
@@ -1704,6 +1738,10 @@
     document.getElementById('btn-customizer').hidden = !isMenuMode();
     var editorBtn = document.getElementById('btn-editor');
     editorBtn.hidden = ['title', 'worlds', 'levels'].indexOf(game.mode) < 0;
+    /* This link leaves the page, so keep it away from a run in progress.
+       A browser can briefly pair an older cached page with this file. */
+    var oldGame = document.getElementById('link-v1');
+    if (oldGame) { oldGame.hidden = editorBtn.hidden; }
     document.getElementById('custom-playbar').hidden = !customLevel;
   }
 
@@ -1786,12 +1824,14 @@
     else { leaveLevel(); }
   }
 
-  /* You win the level, so your coins go in the bank and you get your
-     medals. This runs once, on the first frame of the clear screen. */
+  /* You win the level, so the next one opens, your coins go in the bank and
+     you get your medals. This runs once, on the first frame of the clear
+     screen, so closing the page there cannot lose the win. */
   function bankRun() {
     if (customLevel) { return; }
     var idx = game.level;
     progress.coins += game.runCoins;
+    unlockUpTo(idx + 1);
     var won = 0;
     if (game.noHit) { won |= 1; }
     if (level && level.gemTotal > 0 && gemCount(idx) >= level.gemTotal) { won |= 2; }
@@ -1842,7 +1882,6 @@
       updateToasts();
       if (game.timer === 1) { bankRun(); }
       if (game.timer > 100 || (game.timer > 30 && consumeConfirm())) {
-        unlockUpTo(game.level + 1);
         saveBest();
         var next = game.level + 1;
         if (next >= LEVELS.length) {
@@ -1865,7 +1904,7 @@
 
     if (game.mode === 'gameover') {
       updateParticles();
-      saveBest();
+      if (game.timer === 1) { saveBest(); }
       if (game.timer > 40) {
         if (backEdge) { Sound.menu(); goMode('levels'); return; }
         if (consumeConfirm()) {
@@ -1878,8 +1917,6 @@
     }
 
     if (game.mode === 'win') {
-      progress.max = LEVELS.length;
-      saveProgress();
       if (game.timer > 60 && consumeConfirm()) { goMode('title'); }
       return;
     }
@@ -1924,7 +1961,15 @@
       }
     }
 
-    if (flag && overlap(player, flag) && !player.dying) {
+    if (flag && flag.shutT > 0) { flag.shutT--; }
+    if (flag && overlap(player, flag) && !player.dying && boss && boss.alive) {
+      /* No running past the boss. The flag only works once it is beaten. */
+      if (!flag.shutT) {
+        flag.shutT = 90;
+        toastAt(flag.x - 40, flag.y - 6, 'BEAT THE BOSS FIRST', '#ff6b6b');
+        Sound.deny();
+      }
+    } else if (flag && overlap(player, flag) && !player.dying) {
       game.score += 25;
       Sound.win();
       burst(flag.x + 5, flag.y + 10, '#ffd93d', 24, 4);
@@ -2139,8 +2184,7 @@
   function tryCode() {
     var s = menu.code.join('');
     if (s === MASTER_CODE) {
-      progress.max = LEVELS.length - 1;
-      saveProgress();
+      unlockUpTo(LEVELS.length - 1);
       menu.msg = 'EVERY LEVEL IS OPEN';
       menu.msgT = 220;
       Sound.unlock();
@@ -3688,7 +3732,7 @@
     ctx.fillStyle = '#8a8a8a';
     ctx.fillRect(x + 6, y, 1, flag.h);
     var wave = Math.sin(game.frame * 0.12) * 3;
-    ctx.fillStyle = '#e23c3c';
+    ctx.fillStyle = boss && boss.alive ? '#6b7280' : '#e23c3c';
     ctx.beginPath();
     ctx.moveTo(x + 7, y + 2);
     ctx.lineTo(x + 26 + wave, y + 9);
@@ -4336,11 +4380,12 @@
     }
   }
 
-  /* Bottom left: the weapon you hold and how many shots are left. */
+  /* Under the hearts: the weapon you hold and how many shots are left. The
+     thumb buttons cover the bottom corners on a tablet held sideways. */
   function drawWeaponHUD() {
     var wk = WEAPONS[player.weapon] ? player.weapon : 'star';
     var W = WEAPONS[wk];
-    var y = VIEW_H - 18;
+    var y = 44;
     ctx.fillStyle = 'rgba(4,6,14,0.55)';
     ctx.fillRect(4, y - 8, wk === 'star' ? 66 : 84, 18);
     ctx.save();
@@ -6860,7 +6905,7 @@
       startLevel(n);
     },
     giveWeapon: function (k) { takeWeapon(k); },
-    unlockAll: function () { if (!customLevel) { progress.max = LEVELS.length - 1; saveProgress(); } },
+    unlockAll: function () { unlockUpTo(LEVELS.length - 1); },
     wipeSave: function () {
       if (customLevel) { return; }
       progress = { max: 0, best: 0, gems: {}, coins: 0, spentGems: 0, buys: {}, medals: {} };
