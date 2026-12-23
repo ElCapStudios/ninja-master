@@ -291,6 +291,12 @@ async function touch(browser, engine, viewport) {
   await page.touchscreen.tap(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2); await frames(page);
   assert.equal(await page.evaluate(() => NINJA.game.mode), 'worlds');
   await tapMenu(page, 'world', 0); await tapMenu(page, 'play');
+  /* The first level tells the story first. A tap turns each page. */
+  assert.equal(await page.evaluate(() => NINJA.game.mode), 'story');
+  for (let i = 0; i < 8 && await page.evaluate(() => NINJA.game.mode) === 'story'; i++) {
+    await page.waitForFunction(() => NINJA.game.timer > 14);
+    await page.touchscreen.tap(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2); await frames(page);
+  }
   await page.waitForFunction(() => NINJA.game.mode === 'play');
   await page.locator('#btn-pause').tap(); await page.waitForFunction(() => NINJA.game.mode === 'paused');
   await checkTargets(page, '#topbar button, #topbar a');

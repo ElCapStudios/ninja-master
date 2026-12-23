@@ -2,6 +2,8 @@
   'use strict';
   var terrain = typeof module !== 'undefined' && module.exports ? require('./terrain.js') : root.NinjaTerrain;
   var BARREL_LIMIT = 24, FALL_LIMIT = 24, FUSE = 48, RADIUS = 38, WARNING = 60;
+  /* 't' is a fuel tank: a barrel with a much bigger bang. */
+  var TANK_RADIUS = 58;
 
   function create(rows, mask) {
     var barrels = [], blocks = [];
@@ -9,6 +11,8 @@
       for (var x = 0; x < rows[y].length; x++) {
         if (rows[y][x] === 'e') {
           barrels.push({ x: x * 16 + 2, y: y * 16 + 2, w: 12, h: 14, fuse: -1, spent: false });
+        } else if (rows[y][x] === 't') {
+          barrels.push({ x: x * 16 + 1, y: y * 16 + 1, w: 14, h: 15, fuse: -1, spent: false, big: true });
         } else if (rows[y][x] === 'v') {
           blocks.push({ cx: x, cy: y, x: x * 16, y: y * 16, w: 16, h: 16,
             phase: 'idle', warning: 0, vy: 0, anchored: !!(mask && mask[y][x]) });
@@ -43,7 +47,7 @@
     });
     /* Finish the tick before arming another fuse. Chains never recurse or
        skip the warning, even when the next barrel is earlier in the list. */
-    ready.forEach(function (b) { blast(b.x + b.w / 2, b.y + b.h / 2, RADIUS, 3); });
+    ready.forEach(function (b) { blast(b.x + b.w / 2, b.y + b.h / 2, b.big ? TANK_RADIUS : RADIUS, b.big ? 5 : 3); });
   }
 
   function overlap(a, b) {
@@ -142,7 +146,7 @@
   var api = { create: create, arm: arm, ignite: ignite, tick: tick, fall: fall,
     reset: reset, threatens: threatens, warningFrames: WARNING, fallLimit: FALL_LIMIT,
     simulate: simulate,
-    barrelLimit: BARREL_LIMIT, fuseFrames: FUSE, blastRadius: RADIUS };
+    barrelLimit: BARREL_LIMIT, fuseFrames: FUSE, blastRadius: RADIUS, tankRadius: TANK_RADIUS };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; }
   else { root.NinjaHazards = api; }
 })(typeof window !== 'undefined' ? window : this);

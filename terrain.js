@@ -1,10 +1,12 @@
 (function (root) {
   'use strict';
 
-  function solid(ch) { return '#=T/+v'.indexOf(ch) >= 0; }
+  /* 'w' is a rope bridge. It holds you up, and anything can break it. */
+  function solid(ch) { return '#=T/+vw'.indexOf(ch) >= 0; }
 
   /* Keep the original footholds in mazes, and a two-tile-deep bedrock
-     trench in runs. Digging can open routes, never remove a required jump. */
+     trench in runs. In a run, everything above that floor can break: the
+     ninja climbs walls, so a hole never traps you. */
   function protection(rows, boss, kind) {
     var h = rows.length, w = rows[0].length;
     var mask = rows.map(function () { return new Uint8Array(w); });
@@ -17,8 +19,7 @@
         if (x === 0 || x === w - 1 || y === 0 || y === h - 1 ||
             ch === '=' || ch === 'T' || ch === '+' ||
             (boss && ch === '#')) { pin(x, y); }
-        if (ch === '#' && y > 0 && !solid(rows[y - 1][x]) &&
-            (kind === 'maze' || y < h - 3)) {
+        if (kind === 'maze' && ch === '#' && y > 0 && !solid(rows[y - 1][x])) {
           pin(x, y);
           /* A wall-jump face under a raised ledge stays intact too. */
           if (kind === 'maze') {
@@ -49,8 +50,9 @@
   }
 
   function canBreak(grid, mask, x, y) {
-    return y >= 0 && y < grid.length && x >= 0 && x < grid[0].length &&
-      !mask[y][x] && (grid[y][x] === '#' || grid[y][x] === '/');
+    if (y < 0 || y >= grid.length || x < 0 || x >= grid[0].length) { return false; }
+    if (grid[y][x] === 'w') { return true; }
+    return !mask[y][x] && (grid[y][x] === '#' || grid[y][x] === '/');
   }
 
   function blastCells(grid, x, y, radius, visit) {
