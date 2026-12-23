@@ -1046,7 +1046,8 @@ const tests = {
     g.n.goTo(0);
     g.t.doBlast(X * 16 + 8, 14 * 16 + 8, 30, 4);
     assert.equal(g.n.level.grid[14][X], '.');
-    assert.equal(g.n.level.grid[16][X], '#');
+    assert.equal(g.n.level.grid[17][X], '#', 'hard rock under the earth stays');
+    assert.equal(g.t.breakBlock(X, 17), false);
     assert.equal(g.t.breakBlock(0, 14), false);
     g.n.goTo(5);
     const original = g.n.level.grid.map(function (r) { return r.join(''); }).join('\n');
@@ -1698,6 +1699,58 @@ Object.assign(tests, {
     g.n.goTo(0);
     assert.deepEqual(Object.keys(g.n.level.holes), [], 'a restart mends the ground');
     for (let lv = 0; lv < 48; lv += 6) { g.n.goTo(lv); g.tick(3); }
+  }
+});
+
+Object.assign(tests, {
+  'a ninja climbs a tall wall and gets on top of it': function () {
+    for (const side of [1, -1]) {
+      const g = arena(), p = g.n.player, grid = g.n.level.grid;
+      for (let x = 0; x < 32; x++) grid[30][x] = '#';
+      const wx = side > 0 ? 12 : 4;
+      for (let y = 21; y < 30; y++) grid[y][wx] = '#';
+      p.x = wx * 16 - side * 13 + (side > 0 ? 0 : 6); p.y = 30 * 16 - p.h; p.vx = 0; p.vy = 0; p.onGround = true;
+      g.n.input[side > 0 ? 'right' : 'left'] = true;
+      g.win.fire('keydown', { code: 'Space' });
+      for (let i = 0; i < 260 && !(p.onGround && p.y < 21 * 16); i++) g.t.updatePlayer();
+      assert.ok(p.onGround && p.y + p.h <= 21 * 16 + 1, 'on top of a nine-tile wall, side ' + side + ', y ' + p.y);
+    }
+  }
+});
+
+Object.assign(tests, {
+  'run levels have hills: the ground is not one flat line': function () {
+    const T = require('../terrain.js');
+    const levels = vm.runInNewContext(source('levels.js') + '; LEVELS');
+    levels.forEach(function (l, i) {
+      if (l.kind !== 'run' || l.boss) return;
+      assert.equal(l.rows.length, 26, 'level ' + i + ' is taller than one screen');
+      const tops = new Set();
+      for (let x = 1; x < l.rows[0].length - 1; x++) {
+        let y = l.rows.length;
+        while (y > 0 && l.rows[y - 1][x] === '#') y--;
+        if (y < l.rows.length) tops.add(y);
+      }
+      assert.ok(tops.size >= 4, 'level ' + i + ' has ' + tops.size + ' ground heights');
+      const all = l.rows.join('');
+      assert.ok(all.indexOf('|') >= 0, 'level ' + i + ' has a ladder to a roof');
+    });
+  },
+  'earth is three tiles deep, with hard rock under it': function () {
+    const T = require('../terrain.js');
+    const rows = ['........', '........', '..##....', '.###....', '####.###', '####.###', '####.###', '####.###', '########'];
+    const mask = T.protection(rows, false, 'run');
+    const grid = rows.map(function (r) { return r.split(''); });
+    assert.equal(T.canBreak(grid, mask, 2, 2), true, 'the top of a hill');
+    assert.equal(T.canBreak(grid, mask, 2, 4), true, 'three deep');
+    assert.equal(T.canBreak(grid, mask, 2, 5), false, 'four deep is hard rock');
+    assert.equal(T.canBreak(grid, mask, 5, 4), true, 'low ground beside the hill');
+    assert.equal(T.canBreak(grid, mask, 5, 7), false);
+    const hut = ['.....', '.###.', '.#.#.', '.#.#.', '#####', '#####', '#####', '#####', '#####'];
+    const hm = T.protection(hut, false, 'run'), hg = hut.map(function (r) { return r.split(''); });
+    assert.equal(T.canBreak(hg, hm, 2, 1), true, 'a roof can always break');
+    assert.equal(T.canBreak(hg, hm, 2, 4), true);
+    assert.equal(T.canBreak(hg, hm, 2, 7), false);
   }
 });
 

@@ -24,6 +24,7 @@ const FILE = path.join(__dirname, '..', 'levels.js');
 // ---------------------------------------------------------------------------
 
 const RUN_H = 17;
+const RUN_TALL = 26;
 const ROOM_W = 15;
 const ROOM_H = 17;
 const RUN_FLOOR = 14;
@@ -117,7 +118,7 @@ function groupCount(grid, ch) {
 
 function analyse(rows, opts) {
   opts = opts || {};
-  const s = makeSolver(rows);
+  const s = makeSolver(rows, opts);
   const W = s.W, H = s.H;
   const grid = toGrid(rows);
   const start = findAll(grid, 'P')[0];
@@ -333,7 +334,7 @@ function checkOne(level, index) {
   const inWorld = index % 6;
   const wantBoss = inWorld === 5;
   const wantKind = (inWorld === 2 || inWorld === 4) ? 'maze' : 'run';
-  const wantH = wantKind === 'run' ? RUN_H : ((inWorld === 4 && world >= 4) ? 51 : 34);
+  const wantH = wantKind === 'run' ? (wantBoss ? RUN_H : RUN_TALL) : ((inWorld === 4 && world >= 4) ? 51 : 34);
 
   if (typeof level.name !== 'string' || !level.name.length) say('has no name');
   if (level.world !== world) say('says world ' + level.world + ', slot says ' + world);
@@ -514,9 +515,13 @@ function checkOne(level, index) {
             (pattern === 0 || noise < pattern * 23)) { dug[y][x] = '.'; }
       }
     }
-    const result = analyse(dug.map(function (r) { return r.join(''); }));
+    const climb = { climb: kind === 'run' && !boss };
+    const result = analyse(dug.map(function (r) { return r.join(''); }), climb);
     if (!result || !result.ok) { say('dig pattern ' + pattern + ' cuts off the flag'); continue; }
-    const digTraps = result.traps();
+    /* In a run the ninja can dig with no limit, so a pocket in half-dug
+       earth is not a trap: dig on. Only the fully dug map can trap. */
+    const trapTest = !climb.climb || pattern === 0;
+    const digTraps = trapTest ? result.traps() : [];
     if (digTraps.length) say('dig pattern ' + pattern + ' makes traps: ' + digTraps.slice(0, 6).join(' '));
     gems.concat(findAll(grid, 'k')).forEach(function (it) {
       if (!result.reachable(it.x, it.y)) say('dig pattern ' + pattern + ' cuts off ' + it.ch + ' at ' + it.x + ',' + it.y);
@@ -526,10 +531,10 @@ function checkOne(level, index) {
     for (let triggers = 0; hazardCount && triggers < (1 << hazardCount); triggers++) {
       const state = hazards.simulate(dug.map(r => r.join('')), mask, triggers);
       for (const snapshot of state.snapshots) {
-        const route = analyse(snapshot);
+        const route = analyse(snapshot, climb);
         const label = 'dig ' + pattern + ', hazards ' + triggers;
         if (!route || !route.ok) { say(label + ' cuts off the flag'); continue; }
-        if (route.traps().length) say(label + ' creates a trap');
+        if (trapTest && route.traps().length) say(label + ' creates a trap');
         gems.concat(findAll(grid, 'k')).forEach(function (it) {
           if (!route.reachable(it.x, it.y)) say(label + ' cuts off ' + it.ch + ' at ' + it.x + ',' + it.y);
         });

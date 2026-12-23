@@ -52,3 +52,4 @@ Keep the script order in `index.html`: `levels.js`, `terrain.js`, `hazards.js`, 
 - [0005: Keep the first game at v1/](decisions/0005-keep-the-first-game.md)
 - [0006: Keep a copy for offline play](decisions/0006-keep-a-copy-for-offline-play.md)
 - [0007: Let run levels break above the floor](decisions/0007-break-runs-above-the-floor.md)
+- [0008: Give run levels hills, caves and forts](decisions/0008-give-run-levels-hills.md)
