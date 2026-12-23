@@ -159,7 +159,7 @@
   function songNow() {
     if (!Sound.music) { return ''; }
     if (game.mode === 'paused') { return music.song; }
-    if (isMenuMode() || game.mode === 'win') { return 'menu'; }
+    if (isMenuMode() || game.mode === 'win' || game.mode === 'story') { return 'menu'; }
     if (game.mode !== 'play' && game.mode !== 'dead') { return ''; }
     if (boss && boss.alive && Math.abs(boss.x - player.x) < VIEW_W) { level.fight = true; }
     if (level.fight) { return boss.alive ? 'boss' : ''; }
@@ -173,6 +173,7 @@
   var input2 = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
   var edges2 = { jump: 0, throwE: false, dig: false, pow: false };
   var twoEdge = false;
+  var storyEdge = false;
   var pauseEdge = false;
   var digEdge = false;
   var powEdge = false;
@@ -225,6 +226,11 @@
       if (e.code === 'ArrowUp' || e.code === 'KeyW' || KEY_LEFT[e.code]) { navEdge = -1; }
       else if (KEY_DOWN[e.code] || KEY_RIGHT[e.code]) { navEdge = 1; }
       else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyZ') { confirmEdge = true; }
+      return;
+    }
+    if (e.code === 'Digit3' && !e.repeat && game.mode === 'title') {
+      storyEdge = true;
+      e.preventDefault();
       return;
     }
     if (e.code === 'Digit2' && !e.repeat && ['title', 'worlds', 'levels'].indexOf(game.mode) >= 0) {
@@ -585,15 +591,119 @@
   /* Every ninja you free from a cage fights with one weapon that never runs
      out, and has one big POWER move. You start as the star ninja. */
   var NINJAS = {
-    'star':      { name: 'STAR NINJA', pow: 'SHADOW DASH' },
-    'shotgun':   { name: 'BLAST NINJA', pow: 'BIG BLAST' },
-    'rocket':    { name: 'ROCKET NINJA', pow: 'TRIPLE ROCKET' },
-    'flame':     { name: 'FIRE NINJA', pow: 'FIRE RING' },
-    'laser':     { name: 'LASER NINJA', pow: 'MEGA BEAM' },
-    'boomerang': { name: 'WIND NINJA', pow: 'BOOMERANG STORM' },
-    'bombs':     { name: 'BOMB NINJA', pow: 'BOMB RAIN' },
-    'ice':       { name: 'ICE NINJA', pow: 'DEEP FREEZE' }
+    'star':      { name: 'STAR NINJA', pow: 'SHADOW DASH', who: 'TOMO', says: 'Hold on. I am coming.' },
+    'shotgun':   { name: 'BLAST NINJA', pow: 'BIG BLAST', who: 'BRAM', says: 'Stand back. This one is loud.' },
+    'rocket':    { name: 'ROCKET NINJA', pow: 'TRIPLE ROCKET', who: 'RIKKA', says: 'Did someone say boom?' },
+    'flame':     { name: 'FIRE NINJA', pow: 'FIRE RING', who: 'EMBER', says: 'Is it hot in here? It will be.' },
+    'laser':     { name: 'LASER NINJA', pow: 'MEGA BEAM', who: 'LUMI', says: 'Lights on!' },
+    'boomerang': { name: 'WIND NINJA', pow: 'BOOMERANG STORM', who: 'HAYA', says: 'It always comes back. So do I.' },
+    'bombs':     { name: 'BOMB NINJA', pow: 'BOMB RAIN', who: 'TAMA', says: 'I brought snacks. They explode.' },
+    'ice':       { name: 'ICE NINJA', pow: 'DEEP FREEZE', who: 'YUKI', says: 'Chill. I am here now.' }
   };
+
+  /* ---------------- the story ----------------
+     Short picture scenes. One plays before the first level, one before
+     each world and one at the end. A scene plays by itself only once. */
+  var STORY_KEY = 'ninjaMasterStoryV1';
+  var STORY_INTRO = [
+    { head: 'THE MOON DOJO', art: 'dojo', lines: [
+      'Eight ninjas lived at the Moon Dojo.',
+      'They trained. They ate noodles. Life was good.'] },
+    { head: 'THE IRON CLAN', art: 'cages', lines: [
+      'One night the Iron Titan sent his army.',
+      'They put seven ninjas in cages',
+      'and took them to eight far lands.'] },
+    { head: 'ONE NINJA LEFT', art: 'tomo', lines: [
+      'Tomo was out getting the noodles.',
+      'Now Tomo is the only ninja left.',
+      'Break the cages. Free your friends. Blow it all up.'] }
+  ];
+  var STORY_WORLDS = [
+    { boss: 'K', lines: ['The trail starts in the woods near home.', 'The Skull King guards the first cages.'],
+      says: 'No one leaves my woods!' },
+    { boss: 'J', lines: ['The clan pulled its cages up the cold mountain.', 'The tracks in the snow are still fresh.'],
+      says: 'I will put you on ice, little ninja.' },
+    { boss: 'Q', lines: ['Old stone halls hide under the sand.', 'Something very old is awake down there.'],
+      says: 'Your friends are wrapped up tight. Ha!' },
+    { boss: 'D', lines: ['The rope bridges here burn fast.', 'So does everything else.'],
+      says: 'Come closer. I like my ninjas toasted.' },
+    { boss: 'X', lines: ['The Shadow Master was once a ninja of the Moon Dojo.', 'He left to work for the Iron Titan.'],
+      says: 'I taught you that dash, Tomo. Show me.' },
+    { boss: 'b', lines: ['The clan flies its cages over the clouds.', 'A very big bird does not like visitors.'],
+      says: 'SKREEE! (That means go home.)' },
+    { boss: '8', lines: ['The clan pays the Crystal Queen in gems.', 'She keeps their cages deep in her cave.'],
+      says: 'Do not touch my shiny things!' },
+    { boss: '9', lines: ['This is where the cages are made.', 'The Iron Titan waits inside.'],
+      says: 'Eight lands. One of you. Bad odds.' }
+  ];
+  var STORY_END = [
+    { head: 'THE IRON TITAN FALLS', art: 'boom', lines: [
+      'The Iron Works shake. The last cage breaks open.',
+      'The Iron Clan runs away, very fast.'] },
+    { head: 'HOME', art: 'dojo', lines: [
+      'All eight ninjas go home to the Moon Dojo.',
+      'Tomo still owes them noodles.',
+      'THE END'] }
+  ];
+  var storySeen = null;
+
+  function storyWasSeen(id) {
+    if (!storySeen) {
+      storySeen = {};
+      try { storySeen = JSON.parse(localStorage.getItem(STORY_KEY) || '{}') || {}; } catch (e) { storySeen = {}; }
+    }
+    return !!storySeen[id];
+  }
+
+  function worldPages(w) {
+    var d = STORY_WORLDS[w];
+    return [{ head: 'WORLD ' + (w + 1) + ':  ' + WORLDS[w].name, art: 'boss', boss: d.boss, world: w,
+      lines: d.lines, who: BOSS_TYPES[d.boss].name, says: d.says }];
+  }
+
+  /* Show a scene, then do the next thing. */
+  function playStory(id, pages, then) {
+    game.story = { id: id, pages: pages, page: 0, then: then };
+    goMode('story');
+  }
+
+  /* Show a scene only if this player has not seen it. */
+  function storyOnce(id, pages, then) {
+    if (customLevel || storyWasSeen(id)) { then(); return; }
+    playStory(id, pages, then);
+  }
+
+  function endStory() {
+    var st = game.story;
+    game.story = null;
+    if (!st) { goMode('title'); return; }
+    storyWasSeen(st.id);
+    storySeen[st.id] = 1;
+    try { localStorage.setItem(STORY_KEY, JSON.stringify(storySeen)); } catch (e) { /* it plays again next visit */ }
+    st.then();
+  }
+
+  function updateStory() {
+    var st = game.story;
+    if (!st) { goMode('title'); return; }
+    if (escEdge) { Sound.menu(); endStory(); return; }
+    if (game.timer > 12 && (consumeConfirm() || tapPoint)) {
+      Sound.menu();
+      st.page++;
+      if (st.page >= st.pages.length) { endStory(); return; }
+      goMode('story');
+    }
+  }
+
+  /* Start a level from the menu. The first level of a world tells its
+     part of the story first. */
+  function startWithStory(idx) {
+    var w = worldOf(idx);
+    var go = function () { startLevel(idx); };
+    if (customLevel || idx !== firstLevelOf(w)) { go(); return; }
+    var world = function () { storyOnce('w' + w, worldPages(w), go); };
+    if (w === 0) { storyOnce('intro', STORY_INTRO, world); } else { world(); }
+  }
   var RESCUE = ['shotgun', 'rocket', 'flame', 'laser', 'boomerang', 'bombs'];
   var POW_MAX = 3;
   var carryNinja = 'star';
@@ -1636,7 +1746,8 @@
     else if (game.maxHearts < HEART_CAP) { game.maxHearts++; game.hearts++; }
     player.invuln = Math.max(player.invuln, 50);
     game.score += 20;
-    toastAt(c.x + 7, c.y - 6, NINJAS[kind].name + ' JOINS!', WEAPONS[kind].color);
+    toastAt(c.x + 7, c.y - 16, NINJAS[kind].who + ' THE ' + NINJAS[kind].name + ' JOINS!', WEAPONS[kind].color);
+    toastAt(c.x + 7, c.y - 4, '"' + NINJAS[kind].says + '"', '#ffffff');
     burst(c.x + 7, c.y + 7, '#cfd8e8', 14, 3.4, 2);
     burst(c.x + 7, c.y + 7, WEAPONS[kind].color, 16, 3.2);
     game.flash = 3;
@@ -2111,6 +2222,7 @@
     digEdge = false;
     powEdge = false;
     twoEdge = false;
+    storyEdge = false;
     edges2.throwE = edges2.dig = edges2.pow = false;
     throwEdge = false;
     confirmEdge = false;
@@ -2260,6 +2372,7 @@
     if (game.mode === 'code') { return updateCodeScreen(); }
     if (game.mode === 'shop') { return updateShop(); }
     if (game.mode === 'worldclear') { return updateWorldClear(); }
+    if (game.mode === 'story') { return updateStory(); }
 
     if (customLevel && (game.mode === 'clear' || game.mode === 'gameover' || game.mode === 'win')) {
       updateParticles();
@@ -2300,7 +2413,8 @@
         var next = game.level + 1;
         if (next >= LEVELS.length) {
           Sound.win();
-          goMode('win');
+          if (customLevel) { goMode('win'); }
+          else { playStory('end', STORY_END, function () { goMode('win'); }); }
         } else if (worldOf(next) !== worldOf(game.level)) {
           game.world = worldOf(game.level);
           Sound.unlock();
@@ -2496,6 +2610,13 @@
 
   function updateTitle() {
     var th = tappedAction();
+    if ((th && th.act === 'story') || storyEdge) {
+      tapPoint = null;
+      confirmEdge = false;
+      Sound.menu();
+      playStory('intro', STORY_INTRO, function () { goMode('title'); });
+      return;
+    }
     if (th && th.act === 'twoP') {
       game.twoP = !game.twoP;
       Sound.menu();
@@ -2590,7 +2711,7 @@
       menu.msgT = 150;
       return;
     }
-    startLevel(idx);
+    startWithStory(idx);
   }
 
   function startLevel(idx) {
@@ -5237,10 +5358,13 @@
       text('PRESS SPACE  or  TAP TO START', VIEW_W / 2, 247, 13, '#ffffff');
     }
     menuHits = [];
-    box(VIEW_W / 2 - 62, 254, 124, 15, game.twoP, false, '#d2bc7e');
-    text(game.twoP ? '2 NINJAS: ON  (key 2)' : '2 NINJAS: OFF  (key 2)', VIEW_W / 2, 265, 9,
+    box(VIEW_W / 2 - 122, 254, 108, 15, false, false, '#7ad8c8');
+    text('STORY  (key 3)', VIEW_W / 2 - 68, 265, 9, 'rgba(255,255,255,0.75)');
+    hit(VIEW_W / 2 - 122, 254, 108, 15, 'story', 0);
+    box(VIEW_W / 2 - 6, 254, 128, 15, game.twoP, false, '#d2bc7e');
+    text(game.twoP ? '2 NINJAS: ON  (key 2)' : '2 NINJAS: OFF  (key 2)', VIEW_W / 2 + 58, 265, 9,
       game.twoP ? '#ffd93d' : 'rgba(255,255,255,0.75)');
-    hit(VIEW_W / 2 - 62, 254, 124, 15, 'twoP', 0);
+    hit(VIEW_W / 2 - 6, 254, 128, 15, 'twoP', 0);
     if (game.best > 0) {
       text('BEST: ' + game.best, VIEW_W - 8, 265, 9, 'rgba(255,255,255,0.6)', 'right');
     }
@@ -5703,6 +5827,92 @@
     var fake = { x: 1, y: 1, vx: 0, facing: 1, onGround: true, animT: 0, invuln: 0, throwCd: 0 };
     drawNinja(fake);
     ctx.restore();
+  }
+
+  /* One ninja for a story picture. kind picks the headband colour. */
+  function drawStoryNinja(x, y, scale, kind, facing, caged) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    drawNinja({ x: 1, y: 1, vx: 0, facing: facing || 1, onGround: true, animT: 0, invuln: 0, throwCd: 0, ninja: kind });
+    if (caged) {
+      ctx.fillStyle = '#8a93a6';
+      ctx.fillRect(-3, -3, 18, 2);
+      ctx.fillRect(-3, 16, 18, 2);
+      for (var b = 0; b < 5; b++) { ctx.fillRect(-3 + b * 4, -3, 2, 20); }
+    }
+    ctx.restore();
+  }
+
+  function drawStoryBoss(ch, x, y) {
+    var t = BOSS_TYPES[ch];
+    var e = makeBoss(ch, 0, 0);
+    e.x = 0; e.y = 0; e.dir = -1; e.animT = game.frame;
+    ctx.save();
+    ctx.translate(x - t.w, y - t.h * 2);
+    ctx.scale(2, 2);
+    drawEnemyArt(e);
+    ctx.restore();
+  }
+
+  function drawStory() {
+    var st = game.story;
+    if (!st) { return; }
+    var pg = st.pages[st.page];
+    var pal = PALETTES[WORLDS[pg.world || 0].pal];
+    var g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+    g.addColorStop(0, pal.skyTop);
+    g.addColorStop(1, pal.skyBot);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillStyle = pal.hillNear || '#0a2018';
+    ctx.fillRect(0, 132, VIEW_W, VIEW_H - 132);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(0, 132, VIEW_W, 2);
+
+    var kinds = ['shotgun', 'rocket', 'flame', 'laser', 'boomerang', 'bombs', 'ice'];
+    var bob = Math.round(Math.sin(game.frame * 0.08) * 2);
+    var i;
+    if (pg.art === 'dojo') {
+      ctx.fillStyle = '#f4ecd0';
+      ctx.beginPath(); ctx.arc(300, 44, 20, 0, Math.PI * 2); ctx.fill();
+      drawStoryNinja(36, 100, 2, 'star', 1);
+      for (i = 0; i < kinds.length; i++) { drawStoryNinja(80 + i * 40, 100 + (i % 2 ? bob : -bob) / 2, 2, kinds[i], i < 3 ? 1 : -1); }
+    } else if (pg.art === 'cages') {
+      for (i = 0; i < kinds.length; i++) { drawStoryNinja(40 + i * 46, 98, 2, kinds[i], 1, true); }
+    } else if (pg.art === 'tomo') {
+      drawStoryNinja(VIEW_W / 2 - 18, 82 + bob, 3, 'star', 1);
+    } else if (pg.art === 'boom') {
+      for (i = 0; i < 9; i++) {
+        var r = 8 + ((game.frame * 0.4 + i * 13) % 26);
+        ctx.fillStyle = i % 2 ? 'rgba(255,154,60,0.7)' : 'rgba(255,217,61,0.6)';
+        ctx.beginPath(); ctx.arc(40 + i * 38, 70 + (i * 37) % 50, r, 0, Math.PI * 2); ctx.fill();
+      }
+      drawStoryNinja(VIEW_W / 2 - 12, 100, 2, 'star', 1);
+    } else if (pg.art === 'boss') {
+      drawStoryNinja(70, 100 + bob / 2, 2, 'star', 1);
+      drawStoryBoss(pg.boss, 290, 132);
+    }
+
+    ctx.fillStyle = 'rgba(4,6,14,0.82)';
+    ctx.fillRect(12, 146, VIEW_W - 24, 106);
+    ctx.fillStyle = WORLDS[pg.world || 0].tint;
+    ctx.fillRect(12, 146, VIEW_W - 24, 3);
+    text(pg.head, VIEW_W / 2, 30, 20, '#ffd93d');
+    var y = 166;
+    /* The words come in one line at a time. */
+    for (i = 0; i < pg.lines.length; i++) {
+      if (game.timer > i * 18) { text(pg.lines[i], VIEW_W / 2, y, 11, '#ffffff'); }
+      y += 17;
+    }
+    if (pg.says && game.timer > pg.lines.length * 18) {
+      text(pg.who + ':', VIEW_W / 2, y + 4, 9, WORLDS[pg.world || 0].tint);
+      text('"' + pg.says + '"', VIEW_W / 2, y + 18, 12, '#ffe19a');
+    }
+    if (game.timer > 12 && Math.floor(game.frame / 30) % 2 === 0) {
+      text('SPACE or TAP: next     ESC: skip', VIEW_W / 2, 262, 9, 'rgba(255,255,255,0.8)');
+    }
+    text((st.page + 1) + ' / ' + st.pages.length, VIEW_W - 18, 262, 8, 'rgba(255,255,255,0.5)');
   }
 
   function drawOverlayCentre(lines) {
@@ -7540,6 +7750,7 @@
     if (game.mode === 'code') { drawCodeScreen(); return; }
     if (game.mode === 'shop') { drawShop(); return; }
     if (game.mode === 'worldclear') { drawWorldClear(); return; }
+    if (game.mode === 'story') { drawStory(); return; }
 
     drawBackground();
 
@@ -7681,6 +7892,8 @@
     get hint() { return hint; },
     get shurikens() { return shurikens; },
     get cages() { return cages; },
+    get story() { return game.story; },
+    playIntro: function () { playStory('intro', STORY_INTRO, function () { goMode('title'); }); },
     get player2() { return player2; },
     input2: input2,
     setTwo: function (on) { game.twoP = !!on; },

@@ -102,6 +102,7 @@ function game(save, options = {}) {
     updatePlayer: updatePlayer, doJump: doJump, resolveY: resolveY, drawNinja: drawNinja,
     songNow: typeof songNow === 'function' ? songNow : null, frame: frame,
     updateCoins: updateCoins, get coins() { return coins; },
+    get toasts() { return typeof toasts === 'undefined' ? [] : toasts; },
     breakBlock: breakBlock, chipBlock: typeof chipBlock === 'function' ? chipBlock : null,
     doBlast: doBlast, damageEnemy: damageEnemy, enemyShoot: enemyShoot,
     updateEnemies: updateEnemies, respawn: respawnAtSafeSpot,
@@ -1071,7 +1072,8 @@ const tests = {
     assert.equal(g.n.menuHits.filter(function (h) { return h.act === 'world'; }).length, 8);
     g.tap('world', 0); assert.equal(g.n.game.mode, 'levels');
     assert.equal(g.n.menuHits.filter(function (h) { return h.act === 'level'; }).length, 6);
-    g.tap('play'); assert.equal(g.n.game.mode, 'play');
+    g.tap('play'); assert.equal(g.n.game.mode, 'story', 'the first level tells the story first');
+    g.key('Escape'); g.key('Escape'); assert.equal(g.n.game.mode, 'play');
     g.key('Escape'); g.tap('pause', 2); g.key('Escape');
     assert.equal(g.n.game.mode, 'worlds');
     g.n.menu.wsel = 7; g.key('ArrowRight'); g.key('Enter');
@@ -1611,6 +1613,72 @@ Object.assign(tests, {
       assert.equal(g.n.level.grid.some(function (r) { return r.some(function (ch) { return 'cxtmeP'.indexOf(ch) >= 0; }); }),
         false, 'level ' + i + ' turns its things into live objects');
     });
+  }
+});
+
+Object.assign(tests, {
+  'the story plays once before the first level, page by page': function () {
+    const g = game(); g.key('Space'); g.tap('world', 0); g.tap('play');
+    assert.equal(g.n.game.mode, 'story');
+    assert.equal(g.n.story.id, 'intro');
+    assert.equal(g.n.story.pages.length, 3);
+    g.key('Space'); assert.equal(g.n.story.page, 0, 'a press in the first frames does not skip a page');
+    g.tick(14); g.key('Space'); assert.equal(g.n.story.page, 1);
+    g.tick(14); g.key('Space'); g.tick(14); g.key('Space');
+    assert.equal(g.n.story.id, 'w0', 'the world scene comes next');
+    assert.equal(g.n.story.pages[0].who, 'SKULL KING');
+    g.tick(14); g.key('Space');
+    assert.equal(g.n.game.mode, 'play');
+    assert.equal(g.n.game.level, 0);
+    assert.deepEqual(JSON.parse(g.storage.get('ninjaMasterStoryV1')), { intro: 1, w0: 1 });
+    g.key('Escape'); g.tap('pause', 2); g.tap('play');
+    assert.equal(g.n.game.mode, 'play', 'a seen scene does not play again');
+  },
+  'each world has its own scene, and other levels have none': function () {
+    const g = game({ v: 4, max: 47, best: 0, gems: {}, coins: 0, spentGems: 0, buys: {}, medals: {} });
+    const bosses = ['SKULL KING', 'FROST GIANT', 'MUMMY LORD', 'FIRE DRAGON', 'SHADOW MASTER', 'STORM BIRD', 'CRYSTAL QUEEN', 'IRON TITAN'];
+    g.key('Space');
+    for (let w = 1; w < 8; w++) {
+      g.tap('world', w); if (g.n.game.mode === 'worlds') g.tap('world', w);
+      g.n.menu.level = 0; g.tap('play');
+      assert.equal(g.n.game.mode, 'story', 'world ' + (w + 1));
+      assert.equal(g.n.story.pages[0].who, bosses[w]);
+      g.tick(60);
+      g.key('Escape'); assert.equal(g.n.game.mode, 'play');
+      assert.equal(g.n.game.level, w * 6);
+      g.key('Escape'); g.tap('pause', 2); g.key('Escape');
+    }
+    g.tap('world', 2); if (g.n.game.mode === 'worlds') g.tap('world', 2);
+    g.tap('level', 3); g.tap('play');
+    assert.equal(g.n.game.mode, 'play', 'only the first level of a world has a scene');
+  },
+  'key 3 or a tap on the title screen replays the story': function () {
+    const g = game(); g.key('Digit3');
+    assert.equal(g.n.game.mode, 'story');
+    g.key('Escape'); assert.equal(g.n.game.mode, 'title');
+    g.tap('story', 0); assert.equal(g.n.game.mode, 'story');
+    for (let i = 0; i < 3; i++) { g.tick(14); g.key('Space'); }
+    assert.equal(g.n.game.mode, 'title');
+  },
+  'the last boss level ends with the story, then the win screen': function () {
+    const g = game({ v: 4, max: 47, best: 0, gems: {}, coins: 0, spentGems: 0, buys: {}, medals: {} });
+    g.n.goTo(47); g.n.enemies.forEach(function (e) { e.alive = false; });
+    g.n.player.x = g.n.flag.x; g.n.player.y = g.n.flag.y + 20; g.tick(); 
+    assert.equal(g.n.game.mode, 'clear');
+    g.tick(160);
+    assert.equal(g.n.game.mode, 'story');
+    assert.equal(g.n.story.id, 'end');
+    g.tick(14); g.key('Space'); g.tick(14); g.key('Space');
+    assert.equal(g.n.game.mode, 'win');
+  },
+  'a freed ninja has a name and something to say': function () {
+    const g = game(); g.n.goTo(0);
+    const names = Object.keys(g.n.ninjas).map(function (k) { return g.n.ninjas[k].who; });
+    assert.equal(new Set(names).size, 8);
+    g.n.openCage(g.n.cages[0]);
+    const n = g.n.ninjas[g.n.player.ninja];
+    assert.ok(g.t.toasts.some(function (t) { return t.t.indexOf(n.who + ' THE ' + n.name) === 0; }));
+    assert.ok(g.t.toasts.some(function (t) { return t.t === '"' + n.says + '"'; }));
   }
 });
 

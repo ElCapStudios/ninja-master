@@ -27,16 +27,22 @@ Select **MY NINJA** on a menu or while paused. Choose colours and headwear. **Ap
 
 A cage holds a ninja. Touch it, cut it or shoot it. The freed ninja takes over: you get its weapon with no ammo limit, three **POWER** moves and one heart. A weapon box still gives a different weapon for a short time. When its ammo is gone, your ninja's own weapon comes back.
 
-| Ninja | Weapon | Power move |
-| --- | --- | --- |
-| Star Ninja (start) | Ninja star | Shadow Dash |
-| Blast Ninja | Shotgun | Big Blast |
-| Rocket Ninja | Rocket | Triple Rocket |
-| Fire Ninja | Flame | Fire Ring |
-| Laser Ninja | Laser | Mega Beam |
-| Wind Ninja | Boomerang | Boomerang Storm |
-| Bomb Ninja | Bombs | Bomb Rain |
-| Ice Ninja (after you buy the Ice Gun) | Ice gun | Deep Freeze |
+| Name | Ninja | Weapon | Power move |
+| --- | --- | --- | --- |
+| Tomo (start) | Star Ninja | Ninja star | Shadow Dash |
+| Bram | Blast Ninja | Shotgun | Big Blast |
+| Rikka | Rocket Ninja | Rocket | Triple Rocket |
+| Ember | Fire Ninja | Flame | Fire Ring |
+| Lumi | Laser Ninja | Laser | Mega Beam |
+| Haya | Wind Ninja | Boomerang | Boomerang Storm |
+| Tama | Bomb Ninja | Bombs | Bomb Rain |
+| Yuki (after you buy the Ice Gun) | Ice Ninja | Ice gun | Deep Freeze |
+
+## Story
+
+The Iron Titan and his Iron Clan took the ninjas of the Moon Dojo in cages to eight lands. Tomo was out, and is the only ninja left. Each world has a boss that guards the cages. The Shadow Master of world 5 was once a ninja of the dojo.
+
+The words are in `STORY_INTRO`, `STORY_WORLDS` and `STORY_END` in [`game.js`](../game.js). Each freed ninja has a name (`who`) and a line (`says`) in `NINJAS`. A scene plays by itself one time. The browser keeps the list of seen scenes under the key `ninjaMasterStoryV1`, apart from the save.
 
 A green banner is a checkpoint. It gives one heart, fills the power moves and saves your place. **TRY AGAIN** after a game over starts at the last banner. See `NINJAS`, `openCage` and `doPow` in [`game.js`](../game.js).
 

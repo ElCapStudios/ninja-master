@@ -22,6 +22,8 @@
 
 Two people can play on one keyboard. Press **2** on the title screen, or tap **2 NINJAS**. Ninja 1 uses A and D, Space, X, C and V. Ninja 2 uses the arrow keys, K to shoot, L to dig and O for the power move. The two ninjas share the hearts.
 
+The game tells a short story. The Iron Clan put the ninjas of the Moon Dojo in cages, and Tomo, the last ninja, goes to free them. A scene plays before the first level, before each world and at the end. Press Space or tap for the next page. Press Escape to skip. Press **3** on the title screen, or tap **STORY**, to see the start again.
+
 The sound button has three settings: **SOUND ON**, **NO MUSIC** (effects only) and **SOUND OFF**. The browser remembers your choice.
 
 Open the live game once with the internet on. After that, it also opens with no internet. To put it on a tablet, use **Add to Home Screen** in the browser menu. On an iPad, the icon keeps its own save. It does not see the progress from Safari. Use a [world code](docs/GAME-REFERENCE.md#find-a-world) to open the worlds again. Coins, gems and medals do not move.
