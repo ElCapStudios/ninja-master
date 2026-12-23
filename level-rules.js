@@ -3,8 +3,9 @@
 
   /* Shared with the campaign checker. This is a conservative movement
      model, not a proof of what the live physics or digging can reach. */
-  function makeSolver(rows) {
+  function makeSolver(rows, opts) {
     var H = rows.length, W = rows[0].length;
+    var climb = !!(opts && opts.climb);
     var MAXDX_UP = [4, 3, 3, 2], MAXDX_WALL = [0, 3, 3, 2];
     function at(x, y) {
       if (x < 0 || y < 0 || x >= W || y >= H) { return '#'; }
@@ -44,7 +45,17 @@
       if (rest(nx, ny, key)) { push(nx, ny, 0); }
       else if (cling(nx, ny, key)) { push(nx, ny, 1); }
     }
+    /* Let go, or walk off an edge, and drop straight down. */
+    function fall(x, y, key, push) {
+      for (var fy = y + 1; fy < H && free(x, fy, key); fy++) {
+        if (rest(x, fy, key)) { push(x, fy, 0); return; }
+      }
+    }
     function moves(x, y, mode, key, push) {
+      if (climb && mode === 0) {
+        if (free(x - 1, y, key) && !rest(x - 1, y, key)) { fall(x - 1, y, key, push); }
+        if (free(x + 1, y, key) && !rest(x + 1, y, key)) { fall(x + 1, y, key, push); }
+      }
       var u, dx, R, d, k, nx, ny;
       if (mode === 0) {
         if (rest(x - 1, y, key)) { push(x - 1, y, 0); }
@@ -81,6 +92,13 @@
         return;
       }
       var wallLeft = solid(x - 1, y, key), wallRight = solid(x + 1, y, key);
+      if (climb) { fall(x, y, key, push); }
+      if (climb && y > 1 && free(x, y - 1, key)) {
+        /* Hold jump on a wall to climb it, then step on to its top. */
+        if (cling(x, y - 1, key)) { push(x, y - 1, 1); }
+        if (wallLeft && rest(x - 1, y - 1, key)) { push(x - 1, y - 1, 0); }
+        if (wallRight && rest(x + 1, y - 1, key)) { push(x + 1, y - 1, 0); }
+      }
       for (var rise = 1; rise <= 3; rise++) {
         for (d = -1; d <= 1; d += 2) {
           if (d < 0 && !wallRight) { continue; }

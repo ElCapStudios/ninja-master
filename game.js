@@ -1139,6 +1139,7 @@
     hazards = NinjaHazards.create(rows, level.protected);
     level.damage = {};
     level.holes = {};
+    level.built = findBuildings(level.grid);
     game.hitStop = 0;
     /* 'seen' remembers which fake walls you have already walked into,
        so a secret you found stays easy to see. */
@@ -4401,6 +4402,9 @@
         pit: mixHex(pal.rock, '#000000', 0.42),
         back: mixHex(pal.rock, '#000000', 0.66),
         backDark: mixHex(pal.rock, '#000000', 0.78),
+        brick: mixHex(pal.plank, pal.rock, 0.3),
+        brickDark: mixHex(mixHex(pal.plank, pal.rock, 0.3), '#000000', 0.4),
+        brickLight: mixHex(mixHex(pal.plank, pal.rock, 0.3), '#ffffff', 0.18),
         capLight: mixHex(pal.rockTop, '#ffffff', 0.28),
         capDark: mixHex(pal.rockTop, '#000000', 0.25)
       };
@@ -4409,6 +4413,40 @@
   }
 
   function rocky(ch) { return ch === '#' || ch === '%' || ch === '/'; }
+
+  /* Rock that does not stand on the ground, and has a cracked door block
+     in it, is a building: a hut, a fort or a wall. It is drawn as brick. */
+  function findBuildings(grid) {
+    var h = grid.length, w = grid[0].length, x, y;
+    var ground = [], built = [], seen = [];
+    for (y = 0; y < h; y++) { ground.push(new Uint8Array(w)); built.push(new Uint8Array(w)); seen.push(new Uint8Array(w)); }
+    for (x = 0; x < w; x++) {
+      for (y = h - 1; y >= 0 && grid[y][x] === '#'; y--) { ground[y][x] = 1; }
+    }
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        if (seen[y][x] || ground[y][x] || !rocky(grid[y][x])) { continue; }
+        var group = [[x, y]], door = false;
+        seen[y][x] = 1;
+        for (var i = 0; i < group.length; i++) {
+          var gx = group[i][0], gy = group[i][1];
+          if (grid[gy][gx] === '/') { door = true; }
+          var near = [[gx - 1, gy], [gx + 1, gy], [gx, gy - 1], [gx, gy + 1]];
+          for (var n = 0; n < 4; n++) {
+            var nx = near[n][0], ny = near[n][1];
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) { continue; }
+            if (seen[ny][nx] || ground[ny][nx] || !rocky(grid[ny][nx])) { continue; }
+            seen[ny][nx] = 1;
+            group.push([nx, ny]);
+          }
+        }
+        if (door && group.length > 3) {
+          for (i = 0; i < group.length; i++) { built[group[i][1]][group[i][0]] = 1; }
+        }
+      }
+    }
+    return built;
+  }
 
   /* Rock that cannot break is cut stone. Rock that can break is earth. */
   function isStone(cx, cy, ch) {
@@ -4426,9 +4464,24 @@
     /* Ground gets darker the deeper it is. */
     var depth = airU ? 0 : (rocky(tileAt(cx, cy - 2)) ? 2 : 1);
     var stone = isStone(cx, cy, ch);
-    ctx.fillStyle = (stone ? fx.stone : fx.earth)[depth];
+    var built = level.built && level.built[cy] && level.built[cy][cx];
+    ctx.fillStyle = built ? fx.brick : (stone ? fx.stone : fx.earth)[depth];
     ctx.fillRect(x, y, TILE, TILE);
-    if (stone) {
+    if (built) {
+      /* two rows of bricks, with the joints out of step */
+      var off = (cx * 5 + cy * 3) % 8;
+      ctx.fillStyle = fx.brickDark;
+      ctx.fillRect(x, y + 7, TILE, 1);
+      ctx.fillRect(x, y + 15, TILE, 1);
+      ctx.fillRect(x + off, y, 1, 7);
+      ctx.fillRect(x + ((off + 8) % 16), y, 1, 7);
+      ctx.fillRect(x + ((off + 4) % 16), y + 8, 1, 7);
+      ctx.fillRect(x + ((off + 12) % 16), y + 8, 1, 7);
+      ctx.fillStyle = fx.brickLight;
+      ctx.fillRect(x, y, TILE, 1);
+      ctx.fillRect(x, y + 8, TILE, 1);
+      if (h % 6 === 0) { ctx.fillStyle = fx.brickDark; ctx.fillRect(x + 2 + (h >> 4) % 10, y + 2 + ((h >> 8) % 2) * 8, 4, 3); }
+    } else if (stone) {
       /* hard rock: a few long cracks and flat faces, no loose stones */
       ctx.fillStyle = 'rgba(0,0,0,0.26)';
       ctx.fillRect(x + (h % 9), y + 4 + ((h >> 4) % 9), 6 + ((h >> 8) % 6), 1);

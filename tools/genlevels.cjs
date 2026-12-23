@@ -32,7 +32,9 @@ const OUT = path.join(__dirname, '..', 'levels.js');
 // numbers that describe the game
 // ---------------------------------------------------------------------------
 
-const RUN_H = 17;        // a run level is one screen tall
+const RUN_H = 17;        // a piece of a run level, and a boss level, is one screen tall
+const LIFT = 9;          // how far a hill can raise a piece
+const RUN_TALL = RUN_H + LIFT;
 const ROOM_W = 15;       // a maze room is 15 tiles wide
 const ROOM_H = 17;       // and 17 tiles tall
 
@@ -153,7 +155,8 @@ function findAll(g, set) {
 //
 // Solid: # = T / and + while we have no key.  Deadly: ^ and ~.
 
-function makeSolver(rows) {
+function makeSolver(rows, opts) {
+  const climb = !!(opts && opts.climb);
   const H = rows.length;
   const W = rows[0].length;
 
@@ -202,7 +205,17 @@ function makeSolver(rows) {
     else if (cling(nx, ny, key)) push(nx, ny, 1);
   }
 
+  /* Let go, or walk off an edge, and drop straight down. */
+  function fall(x, y, key, push) {
+    for (let fy = y + 1; fy < H && free(x, fy, key); fy++) {
+      if (rest(x, fy, key)) { push(x, fy, 0); return; }
+    }
+  }
   function moves(x, y, mode, key, push) {
+    if (climb && mode === 0) {
+      if (free(x - 1, y, key) && !rest(x - 1, y, key)) fall(x - 1, y, key, push);
+      if (free(x + 1, y, key) && !rest(x + 1, y, key)) fall(x + 1, y, key, push);
+    }
     if (mode === 0) {
       if (rest(x - 1, y, key)) push(x - 1, y, 0);
       if (rest(x + 1, y, key)) push(x + 1, y, 0);
@@ -246,6 +259,13 @@ function makeSolver(rows) {
 
     const wallLeft = solid(x - 1, y, key);
     const wallRight = solid(x + 1, y, key);
+    if (climb) fall(x, y, key, push);
+    if (climb && y > 1 && free(x, y - 1, key)) {
+      /* Hold jump on a wall to climb it, then step on to its top. */
+      if (cling(x, y - 1, key)) push(x, y - 1, 1);
+      if (wallLeft && rest(x - 1, y - 1, key)) push(x - 1, y - 1, 0);
+      if (wallRight && rest(x + 1, y - 1, key)) push(x + 1, y - 1, 0);
+    }
     for (let rise = 1; rise <= 3; rise++) {
       const m = MAXDX_WALL[rise];
       for (let d = -1; d <= 1; d += 2) {
@@ -274,7 +294,7 @@ function makeSolver(rows) {
 // Walk the whole state graph from P, then walk it backwards from F.
 function analyse(rows, opts) {
   opts = opts || {};
-  const s = makeSolver(rows);
+  const s = makeSolver(rows, opts);
   const W = s.W, H = s.H;
   const grid = toGrid(rows);
   const start = findAll(grid, 'P')[0];
@@ -527,7 +547,7 @@ function checkLevel(level) {
   }
 
   if (kind === 'run') {
-    if (H !== RUN_H) say('a run level needs 17 rows, has ' + H);
+    if (H !== (boss ? RUN_H : RUN_TALL)) say('a run level needs ' + (boss ? RUN_H : RUN_TALL) + ' rows, has ' + H);
     if (boss) {
       if (W < 90 || W > 130) say('a boss level is ' + W + ' wide, wanted 90 to 130');
     } else if (W < 160 || W > 240) {
@@ -780,7 +800,7 @@ function digProblems(level) {
       hazards.simulate(base, mask, triggers).snapshots.forEach(function (s) { shots.push(s); });
     }
     for (let i = 0; i < shots.length; i++) {
-      const route = analyse(shots[i]);
+      const route = analyse(shots[i], { climb: level.kind === 'run' && !level.boss });
       if (!route || !route.ok) { out.push('dig pattern ' + pattern + ' cuts off the flag'); break; }
       if (must.some(function (it) { return !route.reachable(it.x, it.y); })) {
         out.push('dig pattern ' + pattern + ' cuts off a gem or the key');
@@ -982,6 +1002,82 @@ function segGemSpring(rng) {
   return g;
 }
 
+/* A tunnel through a hill. Go through it, or climb the ladder and go
+   over the top, or dig down through the roof. */
+function segCave(rng) {
+  const w = irnd(rng, 14, 18);
+  const g = segBase(w);
+  for (let x = 2; x <= w - 3; x++) {
+    for (let y = 5; y <= 8; y++) g[y][x] = '#';
+  }
+  for (let y = 4; y <= RUN_STAND; y++) g[y][1] = '|';
+  /* the roof hangs lower in a spot or two */
+  g[9][irnd(rng, 4, 6)] = '#';
+  if (rng() < 0.6) g[9][w - irnd(rng, 5, 7)] = '#';
+  g[RUN_STAND][6] = 'm';
+  g[RUN_STAND][8] = 'm';
+  if (rng() < 0.5) g[RUN_STAND][w - 5] = 'e';
+  for (let x = 5; x <= 8; x++) g[4][x] = 'o';
+  g[RUN_STAND][w - 7] = 'o';
+  return g;
+}
+
+/* A fort with two floors and a flat roof. The doors are cracked blocks.
+   Climb the ladder to cross the roof, or break in and fight room by room. */
+function segFort(rng) {
+  const g = segBase(16);
+  for (let x = 2; x <= 13; x++) g[6][x] = '#';
+  for (let y = 7; y <= 11; y++) { g[y][3] = '#'; g[y][12] = '#'; }
+  for (let y = 12; y <= 13; y++) { g[y][3] = '/'; g[y][12] = '/'; }
+  for (let x = 4; x <= 11; x++) g[10][x] = '#';
+  for (let y = 10; y <= RUN_STAND; y++) g[y][10] = '|';
+  for (let y = 5; y <= RUN_STAND; y++) g[y][1] = '|';
+  g[9][6] = 'c';
+  g[9][8] = 'm';
+  g[RUN_STAND][5] = 'm';
+  g[RUN_STAND][7] = 'm';
+  if (rng() < 0.5) g[RUN_STAND][8] = rng() < 0.4 ? 't' : 'e';
+  g[5][6] = 'm';
+  g[5][8] = 'o'; g[5][9] = 'o'; g[5][10] = 'o';
+  return g;
+}
+
+/* Put the pieces side by side, each at its own height, so the level has
+   hills and valleys. The ground under a raised piece is filled in. */
+function hillcat(rng, list) {
+  const w = list.reduce(function (a, g) { return a + g[0].length; }, 0);
+  const out = makeGrid(w, RUN_TALL, '.');
+  const lift = [];
+  let e = 3, dir = 1;
+  list.forEach(function (g, i) {
+    if (i > 0) {
+      if (rng() < 0.4) dir = -dir;
+      const step = rng() < 0.3 ? 0 : (rng() < 0.6 ? 1 : 2);
+      e += dir * step;
+      if (e > LIFT) { e = LIFT - 1; dir = -1; }
+      if (e < 0) { e = 1; dir = 1; }
+    }
+    lift.push(e);
+  });
+  let ox = 0;
+  list.forEach(function (g, i) {
+    const dy = LIFT - lift[i];
+    for (let x = 0; x < g[0].length; x++) {
+      for (let y = 0; y < RUN_H; y++) out[y + dy][ox + x] = g[y][x];
+      const under = g[RUN_H - 1][x];
+      const fill = under === '.' ? '.' : (under === '~' ? '~' : '#');
+      for (let y = RUN_H + dy; y < RUN_TALL; y++) out[y][ox + x] = fill;
+    }
+    /* A two-tile step gets a stair, so it is an easy hop. */
+    if (i > 0 && Math.abs(lift[i] - lift[i - 1]) === 2) {
+      if (lift[i] > lift[i - 1]) out[RUN_FLOOR + dy][ox] = '.';
+      else out[RUN_FLOOR + LIFT - lift[i - 1]][ox - 1] = '.';
+    }
+    ox += g[0].length;
+  });
+  return out;
+}
+
 function hcat(list) {
   const w = list.reduce(function (a, g) { return a + g[0].length; }, 0);
   const out = makeGrid(w, RUN_H, '.');
@@ -1077,11 +1173,11 @@ function buildRun(world, index, inWorld, seed) {
   const hard = inWorld === 0 ? 0 : (inWorld === 1 ? 1 : 2);
 
   const makers = [segFlat, segGap, segSpikes, segSteps, segPlat, segTower,
-    segPillar, segBlocks, segCeiling, segSpring, segBridge, segBunker, segWall];
+    segPillar, segBlocks, segCeiling, segSpring, segBridge, segBunker, segWall, segCave, segFort];
   if (LAVA_WORLDS.indexOf(world) >= 0) makers.push(segLava, segLavaBridge);
   if (world >= 1) makers.push(segSpring);
 
-  const body = [segGemBlock(rng), segGemPit(rng), segGemSpring(rng), segBunker(rng), segBunker(rng)];
+  const body = [segGemBlock(rng), segGemPit(rng), segGemSpring(rng), segBunker(rng), segCave(rng), segFort(rng)];
   if (world >= 1) body.push(segSpring(rng));
 
   const target = 170 + irnd(rng, 0, 45);
@@ -1101,7 +1197,7 @@ function buildRun(world, index, inWorld, seed) {
   start[RUN_STAND][3] = 'P';
   const end = segBase(12);
   end[RUN_STAND][8] = 'F';
-  const grid = hcat([start].concat(mixed, [end]));
+  const grid = hillcat(rng, [start].concat(mixed, [end]));
   const W = grid[0].length;
 
   let solve = analyse(gridRows(grid));
@@ -1111,7 +1207,7 @@ function buildRun(world, index, inWorld, seed) {
   const foes = Math.min(22, 12 + hard * 3 + Math.floor(world / 3));
   const spotsAll = restSpots(grid, solve, 12, W - 14);
   const foeSpots = spread(rng, spotsAll.filter(function (s) {
-    return s.y >= 6 && grid[s.y][s.x] === '.';
+    return s.y >= 3 && grid[s.y][s.x] === '.';
   }), foes, 7);
   if (foeSpots.length < 12) return null;
   foeSpots.forEach(function (s, i) {

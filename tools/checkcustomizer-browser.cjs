@@ -86,7 +86,8 @@ async function checkNewHeadwear(page, engine, touch = false, gold = false) {
     if (!touch) {
       await page.evaluate(() => {
         NINJA.goTo(0);
-        Object.assign(NINJA.player, { x: 120, y: 100, vx: 0, vy: 0, invuln: 0, drawScaleX: 1, drawScaleY: 1 });
+        /* The ninja stands still at the start, so the picture is steady. */
+        Object.assign(NINJA.player, { vx: 0, vy: 0, invuln: 0, drawScaleX: 1, drawScaleY: 1 });
       });
       for (const facing of [-1, 1]) {
         await page.evaluate(facing => { NINJA.player.facing = facing; }, facing);

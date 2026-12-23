@@ -50,6 +50,8 @@ In a run level, all rock above the floor can break. Fire burns a rope bridge pla
 
 ## How the ground looks
 
+A run level has hills and valleys, caves and forts. The top three tiles of the ground are earth, and you can dig them. Under the earth is hard rock. A roof, a hut or a fort can always break. A building is drawn as brick.
+
 Rock that can break looks like earth with small stones. Rock that cannot break is darker hard rock with long cracks. Ground gets darker the deeper it is. A broken block leaves a dark hole, so you see the inside of the hill.
 
 Each world has its own plants and small things: grass, flowers and vines in Green Woods, snow and ice in Frost Peak, lamps in Shadow Fort, crystals in Deep Cave, steam vents and chains in Iron Works. They are only pictures. Grass bends when a ninja runs through it. See `drawRock`, `drawHole` and `drawGroundLife` in [`game.js`](../game.js).
