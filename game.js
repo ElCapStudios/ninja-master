@@ -171,6 +171,7 @@
   var input = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
   var pauseEdge = false;
   var digEdge = false;
+  var powEdge = false;
   var jumpBuffer = 0;
   var throwEdge = false;
   var confirmEdge = false;
@@ -224,6 +225,9 @@
     }
     if (e.code === 'KeyC') {
       if (game.mode === 'play') { input.digHeld = true; digEdge = true; e.preventDefault(); return; }
+    }
+    if (e.code === 'KeyV') {
+      if (game.mode === 'play') { if (!e.repeat) { powEdge = true; } e.preventDefault(); return; }
     }
     if (e.repeat) {
       if (KEY_LEFT[e.code] || KEY_RIGHT[e.code] || KEY_JUMP[e.code] || KEY_THROW[e.code]) { e.preventDefault(); }
@@ -328,6 +332,10 @@
   bindHold(document.getElementById('btn-throw'),
     function () { input.throwHeld = true; throwEdge = true; confirmEdge = true; backEdge = true; },
     function () { input.throwHeld = false; });
+
+  bindHold(document.getElementById('btn-pow'),
+    function () { powEdge = true; },
+    function () {});
 
   bindHold(document.getElementById('btn-dig'),
     function () { input.digHeld = true; digEdge = true; },
@@ -499,6 +507,9 @@
     'L': { kind: 'slime', w: 16, h: 14, speed: 0.70, hp: 3, ai: 'hop', splits: true, color: '#6fdc7a' },
     'O': { kind: 'crab', w: 20, h: 14, speed: 0.85, hp: 4, ai: 'walk', armour: 'top', color: '#c07ae8' },
     'f': { kind: 'drone', w: 16, h: 14, speed: 0.55, hp: 3, ai: 'float', shot: 'bolt', range: 165, rate: 100, color: '#8fe3ff' },
+    /* A weak foot soldier. It comes in groups. It runs at you when it sees
+       you, and it runs away from a bang. */
+    'm': { kind: 'grunt', w: 12, h: 15, speed: 0.45, hp: 1, ai: 'walk', alertable: true, color: '#c8553d' },
     'j': { kind: 'sentry', w: 18, h: 20, speed: 0.42, hp: 4, ai: 'walk', shield: true, shot: 'bolt', range: 155, rate: 125, color: '#9aa2b0' }
   };
 
@@ -536,12 +547,29 @@
   /* What LUCKY START can hand you. No ice gun until you own it. */
   var LUCKY_WEAPONS = ['shotgun', 'rocket', 'flame', 'laser', 'boomerang', 'bombs'];
 
+  /* Every ninja you free from a cage fights with one weapon that never runs
+     out, and has one big POWER move. You start as the star ninja. */
+  var NINJAS = {
+    'star':      { name: 'STAR NINJA', pow: 'SHADOW DASH' },
+    'shotgun':   { name: 'BLAST NINJA', pow: 'BIG BLAST' },
+    'rocket':    { name: 'ROCKET NINJA', pow: 'TRIPLE ROCKET' },
+    'flame':     { name: 'FIRE NINJA', pow: 'FIRE RING' },
+    'laser':     { name: 'LASER NINJA', pow: 'MEGA BEAM' },
+    'boomerang': { name: 'WIND NINJA', pow: 'BOOMERANG STORM' },
+    'bombs':     { name: 'BOMB NINJA', pow: 'BOMB RAIN' },
+    'ice':       { name: 'ICE NINJA', pow: 'DEEP FREEZE' }
+  };
+  var RESCUE = ['shotgun', 'rocket', 'flame', 'laser', 'boomerang', 'bombs'];
+  var POW_MAX = 3;
+  var carryNinja = 'star';
+
   var STAR_TIME = 8 * 60;
   var BOOT_TIME = 14 * 60;
   var RAPID_TIME = 14 * 60;
   var SPRING_V = -10.8;
   var CLIMB_SPEED = 1.5;
   var WALL_SLIDE_MAX = 1.5;
+  var WALL_CLIMB = 1.7;
 
   /* What the game remembers on this device: how far you got, your best
      score, and which hidden gems you found. It is kept in the browser,
@@ -729,6 +757,10 @@
   var gems = [];       /* the three hidden gems */
   var weaponBoxes = [];/* weapon boxes you can pick up */
   var blasts = [];     /* the round bang from a rocket or a bomb */
+  var cages = [];      /* a ninja to free in each one */
+  var checkpoints = [];/* banners that save your place */
+  var corpses = [];    /* beaten foes that fly off the screen */
+  var burning = [];    /* bridge tiles that are about to burn away */
   var hazards = null;
   var spawn = { x: 40, y: 40 };
   var safeSpot = { x: 40, y: 40 };
@@ -982,6 +1014,13 @@
     gems = [];
     weaponBoxes = [];
     blasts = [];
+    cages = [];
+    checkpoints = [];
+    corpses = [];
+    burning = [];
+    level.checkpoint = null;
+    game.finale = false;
+    game.flash = 0;
     flag = null;
     boss = null;
     bossDown = 0;
@@ -990,7 +1029,14 @@
     for (var r = 0; r < level.h; r++) {
       for (var c = 0; c < level.w; c++) {
         var ch = level.grid[r][c];
-        if (ch === 'e') {
+        if (ch === 'e' || ch === 't') {
+          level.grid[r][c] = '.';
+        } else if (ch === 'c') {
+          cages.push({ x: c * TILE + 1, y: r * TILE + 1, w: 14, h: 15, open: false, t: (c * 5 + r) % 60 });
+          level.grid[r][c] = '.';
+        } else if (ch === 'x') {
+          checkpoints.push({ x: c * TILE + 2, y: r * TILE - 16, w: 12, h: 32, on: false, up: 0,
+            sx: c * TILE + 3, sy: r * TILE + 1 });
           level.grid[r][c] = '.';
         } else if (ch === 'P') {
           spawn = { x: c * TILE + 3, y: r * TILE + 1 };
@@ -1062,6 +1108,7 @@
       starT: 0, bootT: 0, rapidT: 0,
       /* new in V2 */
       weapon: 'star', ammo: -1,
+      ninja: 'star', pow: POW_MAX, powCd: 0, dashT: 0, slashT: 0,
       hasKey: 0,
       onLadder: false, climbT: 0,
       wallDir: 0, wallSlide: 0, wallLock: 0, wallKickT: 0,
@@ -1069,6 +1116,10 @@
     };
     safeSpot.x = spawn.x;
     safeSpot.y = spawn.y;
+    if (NINJAS[carryNinja] && carryNinja !== 'star') {
+      player.ninja = carryNinja;
+      player.weapon = carryNinja;
+    }
     /* LUCKY START from the shop hands you a random big weapon straight
        away, so no level starts you with only ninja stars. */
     if (has('lucky')) {
@@ -1108,7 +1159,10 @@
 
   function respawnAtSafeSpot() {
     NinjaHazards.reset(hazards);
-    if (!spotIsSafe(safeSpot.x, safeSpot.y)) { safeSpot.x = spawn.x; safeSpot.y = spawn.y; }
+    if (!spotIsSafe(safeSpot.x, safeSpot.y)) {
+      var base = level.checkpoint || spawn;
+      safeSpot.x = base.x; safeSpot.y = base.y;
+    }
     player.x = safeSpot.x;
     player.y = safeSpot.y;
     player.vx = 0;
@@ -1123,6 +1177,7 @@
     player.wallLock = 0;
     player.drawScaleX = player.drawScaleY = 1;
     player.onLadder = false;
+    player.dashT = 0;
     bones = [];
     shurikens = [];
     blasts = [];
@@ -1153,6 +1208,8 @@
       armour: t.armour || null,
       shield: !!t.shield,
       splits: !!t.splits,
+      alertable: !!t.alertable,
+      alert: false, alertT: 0, panic: 0,
       alive: true,
       hurt: 0,
       frozen: 0,
@@ -1208,8 +1265,8 @@
 
   var GRAVITY = 0.45;
   var MAX_FALL = 8;
-  var RUN_SPEED = 2.1;
-  var ACCEL = 0.55;
+  var RUN_SPEED = 2.4;
+  var ACCEL = 0.7;
   var FRICTION = 0.55;
   var JUMP_V = -7.6;
   var APEX_SPEED = 0.7;
@@ -1298,7 +1355,7 @@
 
   /* ---------------- effects ---------------- */
 
-  function burst(x, y, color, count, power) {
+  function burst(x, y, color, count, power, size) {
     count = Math.min(count, 180 - particles.length);
     for (var i = 0; i < count; i++) {
       particles.push({
@@ -1307,7 +1364,7 @@
         vy: (Math.random() - 0.8) * power,
         life: 20 + Math.random() * 20,
         color: color,
-        size: 1 + Math.floor(Math.random() * 2)
+        size: size || (1 + Math.floor(Math.random() * 2))
       });
     }
   }
@@ -1323,6 +1380,7 @@
     if (!p.onGround || wasGround) { return; }
     /* Ignore the collision solver's sub-pixel floor settling. */
     if (impact <= GRAVITY * 2) { return; }
+    if (impact > 3.5) { burst(p.x + 5, p.y + 15, '#b9c2d6', 5, 1.6); }
     var squash = 0.3 * clamp(impact / MAX_FALL, 0, 1);
     p.drawScaleX = 1 + squash;
     p.drawScaleY = 1 - squash;
@@ -1358,6 +1416,7 @@
     var cap = (wk === 'star' && rapid) ? 6 : W.max;
 
     if (p.throwCd > 0) { return; }
+    if (slash(p)) { return; }
     var mine = 0;
     for (var i = 0; i < shurikens.length; i++) { if (shurikens[i].wk === wk) { mine++; } }
     if (mine >= cap) { return; }
@@ -1398,10 +1457,183 @@
     if (p.ammo > 0) {
       p.ammo--;
       if (p.ammo <= 0) {
-        p.weapon = 'star';
+        p.weapon = NINJAS[p.ninja] ? p.ninja : 'star';
         p.ammo = -1;
-        toast('STAR AGAIN', '#cfd8e8');
+        toast(p.weapon === 'star' ? 'STAR AGAIN' : WEAPONS[p.weapon].name + ' AGAIN', WEAPONS[p.weapon].color);
       }
+    }
+  }
+
+  /* A foe right in front of you gets the sword, not a shot. It is quick,
+     it costs no ammo, and it opens cages and lights barrels too. */
+  function slash(p) {
+    var box = { x: p.facing > 0 ? p.x + p.w - 3 : p.x - 13, y: p.y - 2, w: 16, h: p.h + 3 };
+    var hitSomething = false;
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (!e.alive || e.ghostT > 0 || !overlap(box, e)) { continue; }
+      hitSomething = true;
+      if (shieldBlocks(e, p.x + 5)) {
+        burst(e.x + e.w / 2, e.y + e.h / 2, '#cfe6ff', 5, 2);
+        Sound.bonk();
+        continue;
+      }
+      e.flingX = p.facing * 3.2;
+      damageEnemy(e, e.kind === 'boss' ? 1 : 2, 'shot');
+    }
+    for (var c = 0; c < cages.length; c++) {
+      if (!cages[c].open && overlap(box, cages[c])) { openCage(cages[c]); hitSomething = true; }
+    }
+    if (!hitSomething) { return false; }
+    p.throwCd = 13;
+    p.slashT = 7;
+    hitStop(2);
+    Sound.stomp();
+    return true;
+  }
+
+  /* The POWER move. Each ninja has its own, and you get three of them. A
+     freed ninja or a checkpoint fills them up again. */
+  function doPow() {
+    var p = player;
+    if (p.dying || p.powCd > 0) { return; }
+    if (p.pow <= 0) { Sound.deny(); p.powCd = 20; toast('NO POWER LEFT', '#ff6b6b'); return; }
+    p.pow--;
+    p.powCd = 36;
+    var k = NINJAS[p.ninja] ? p.ninja : 'star';
+    var fx = p.x + 5, fy = p.y + 5, f = p.facing, i, s, a;
+    if (k === 'star') {
+      p.dashT = 13;
+      p.invuln = Math.max(p.invuln, 20);
+      p.onLadder = false;
+    } else if (k === 'shotgun') {
+      for (i = -4; i <= 4; i++) {
+        a = i * 0.17;
+        shurikens.push(makeShot(k, fx, fy, f * Math.cos(a) * 5.6, Math.sin(a) * 5.6));
+      }
+    } else if (k === 'rocket') {
+      for (i = -1; i <= 1; i++) { shurikens.push(makeShot(k, fx, fy + i * 6, f * 3.3, i * 0.7)); }
+    } else if (k === 'flame') {
+      for (i = 0; i < 16; i++) {
+        a = i * Math.PI / 8;
+        shurikens.push(makeShot(k, fx - 4, fy - 2, Math.cos(a) * 4.4, Math.sin(a) * 4.4));
+      }
+    } else if (k === 'laser') {
+      for (i = -2; i <= 2; i++) { shurikens.push(makeShot(k, fx, fy + i * 5, f * 8.2, 0)); }
+    } else if (k === 'boomerang') {
+      for (i = 0; i < 4; i++) {
+        s = makeShot(k, fx, fy, f * 5, (i - 1.5) * 1.5);
+        s.home = true;
+        s.turn = 30 + i * 3;
+        shurikens.push(s);
+      }
+    } else if (k === 'bombs') {
+      for (i = 0; i < 5; i++) {
+        s = makeShot(k, fx, fy - 2, f * (1.4 + i * 0.95), -4.4);
+        s.arc = true;
+        shurikens.push(s);
+      }
+    } else if (k === 'ice') {
+      for (i = 0; i < enemies.length; i++) {
+        var e = enemies[i];
+        if (e.alive && e.x + e.w > cam.x && e.x < cam.x + VIEW_W &&
+            e.y + e.h > cam.y && e.y < cam.y + VIEW_H) { freezeEnemy(e, 330); }
+      }
+    }
+    toast(NINJAS[k].pow, WEAPONS[k].color);
+    game.shake = Math.max(game.shake, 8);
+    game.flash = 3;
+    burst(fx, fy, WEAPONS[k].color, 18, 4);
+    Sound.power();
+  }
+
+  function becomeNinja(kind) {
+    if (!NINJAS[kind]) { return; }
+    player.ninja = kind;
+    player.weapon = kind;
+    player.ammo = -1;
+    player.pow = POW_MAX;
+    player.throwCd = 0;
+  }
+
+  /* Break a cage and the ninja inside takes over. You get a heart for it. */
+  function openCage(c) {
+    if (c.open) { return; }
+    c.open = true;
+    var list = RESCUE.filter(function (k) { return k !== player.ninja; });
+    if (has('ice') && player.ninja !== 'ice') { list.push('ice'); }
+    var kind = list[Math.floor(Math.random() * list.length) % list.length];
+    becomeNinja(kind);
+    if (game.hearts < game.maxHearts) { game.hearts++; }
+    else if (game.maxHearts < HEART_CAP) { game.maxHearts++; game.hearts++; }
+    player.invuln = Math.max(player.invuln, 50);
+    game.score += 20;
+    toastAt(c.x + 7, c.y - 6, NINJAS[kind].name + ' JOINS!', WEAPONS[kind].color);
+    burst(c.x + 7, c.y + 7, '#cfd8e8', 14, 3.4, 2);
+    burst(c.x + 7, c.y + 7, WEAPONS[kind].color, 16, 3.2);
+    game.flash = 3;
+    hitStop(4);
+    Sound.unlock();
+  }
+
+  function updateCages() {
+    for (var i = 0; i < cages.length; i++) {
+      var c = cages[i];
+      c.t++;
+      if (!c.open && !player.dying && overlap(c, player)) { openCage(c); }
+    }
+    for (var j = 0; j < checkpoints.length; j++) {
+      var cp = checkpoints[j];
+      if (cp.on) { if (cp.up < 1) { cp.up = Math.min(1, cp.up + 0.08); } continue; }
+      if (player.dying || !overlap(cp, player)) { continue; }
+      cp.on = true;
+      level.checkpoint = { x: cp.sx, y: cp.sy };
+      player.pow = POW_MAX;
+      toast(healHearts(1) > 0 ? 'CHECKPOINT  +1 HEART' : 'CHECKPOINT', '#7ef0b0');
+      burst(cp.x + 6, cp.y + 6, '#7ef0b0', 14, 3);
+      Sound.power();
+    }
+  }
+
+  /* Start again from the last banner you touched, not from the very start. */
+  function startAtCheckpoint(cp) {
+    if (!cp) { return; }
+    spawn = { x: cp.x, y: cp.y };
+    level.checkpoint = { x: cp.x, y: cp.y };
+    checkpoints.forEach(function (c) { if (c.sx <= cp.x) { c.on = true; c.up = 1; } });
+    resetPlayer();
+    cam.x = clamp(player.x + player.w / 2 - VIEW_W / 2, 0, Math.max(0, level.pxW - VIEW_W));
+    cam.y = clamp(player.y + player.h / 2 - VIEW_H / 2, 0, Math.max(0, level.pxH - VIEW_H));
+  }
+
+  /* Fire runs along a rope bridge, one plank after the next. */
+  function igniteBridge(cx, cy) {
+    for (var d = -1; d <= 1; d += 2) {
+      if (cx + d >= 0 && cx + d < level.w && level.grid[cy][cx + d] === 'w') {
+        burning.push({ cx: cx + d, cy: cy, t: 8 });
+      }
+    }
+  }
+
+  function updateBurning() {
+    for (var i = burning.length - 1; i >= 0; i--) {
+      var b = burning[i];
+      b.t--;
+      if (game.frame % 2 === 0) { burst(b.cx * TILE + 8, b.cy * TILE + 2, '#ff9a2a', 1, 1.6); }
+      if (b.t > 0) { continue; }
+      burning.splice(i, 1);
+      if (level.grid[b.cy][b.cx] === 'w') { breakBlock(b.cx, b.cy); }
+    }
+  }
+
+  function updateCorpses() {
+    for (var i = corpses.length - 1; i >= 0; i--) {
+      var c = corpses[i];
+      c.vy += GRAVITY * 0.8;
+      c.x += c.vx;
+      c.y += c.vy;
+      c.rot += c.spin;
+      if (--c.life <= 0) { corpses.splice(i, 1); }
     }
   }
 
@@ -1413,7 +1645,7 @@
     if (!canBreak(cx, cy)) { return false; }
     var key = cx + ':' + cy;
     level.damage[key] = (level.damage[key] || 0) + force;
-    if (level.damage[key] >= (level.grid[cy][cx] === '/' ? 1 : 2)) { return breakBlock(cx, cy); }
+    if (level.damage[key] >= (level.grid[cy][cx] === '#' ? 2 : 1)) { return breakBlock(cx, cy); }
     burst(cx * TILE + 8, cy * TILE + 8, level.pal.rockTop, 4, 2);
     Sound.dig();
     return false;
@@ -1500,8 +1732,26 @@
       var e = enemies[i];
       if (!e.alive) { continue; }
       var dx = (e.x + e.w / 2) - x, dy = (e.y + e.h / 2) - y;
-      if (dx * dx + dy * dy < radius * radius) { damageEnemy(e, dmg, 'blast'); }
+      var ed = dx * dx + dy * dy;
+      if (ed < radius * radius) {
+        e.flingX = (dx >= 0 ? 1 : -1) * (2.4 + Math.random() * 2);
+        e.flingY = -4.6 - Math.random() * 1.6;
+        damageEnemy(e, dmg, 'blast');
+      }
+      /* A foot soldier that lives through a bang runs away from it. */
+      if (e.alive && e.alertable && ed < radius * radius * 7) {
+        e.panic = 110;
+        e.alert = false;
+        e.dir = dx >= 0 ? 1 : -1;
+      }
     }
+    for (var ci = 0; ci < cages.length; ci++) {
+      var cg = cages[ci];
+      var cdx = cg.x + 7 - x, cdy = cg.y + 7 - y;
+      if (!cg.open && cdx * cdx + cdy * cdy < radius * radius) { openCage(cg); }
+    }
+    game.flash = Math.max(game.flash || 0, 2);
+    burst(x, y, '#3a3d4a', 10, 2.6, 3);
     /* Tile centres keep the hole round rather than clearing a square. */
     NinjaTerrain.blastCells(level.grid, x, y, radius, breakBlock);
     /* The bang pushes the ninja too, but it never hurts you. */
@@ -1516,10 +1766,17 @@
 
   function breakBlock(cx, cy) {
     if (!canBreak(cx, cy)) { return false; }
+    var was = level.grid[cy][cx];
     level.grid[cy][cx] = '.';
     delete level.damage[cx + ':' + cy];
     hint.dirty = true;
-    burst(cx * TILE + 8, cy * TILE + 8, level.pal.rockTop, 10, 3);
+    if (was === 'w') {
+      burst(cx * TILE + 8, cy * TILE + 4, '#c89a5a', 8, 2.6, 2);
+      igniteBridge(cx, cy);
+    } else {
+      burst(cx * TILE + 8, cy * TILE + 8, level.pal.rockTop, 8, 3);
+      burst(cx * TILE + 8, cy * TILE + 8, level.pal.rock, 4, 2.6, 3);
+    }
     Sound.dig();
     return true;
   }
@@ -1651,6 +1908,15 @@
       return;
     }
     game.score += 5;
+    if (!(e.frozen > 0)) {
+      /* The beaten foe flies off, spinning. It is only for show. */
+      var away = e.x + e.w / 2 < player.x + 5 ? -1 : 1;
+      corpses.push({ e: e, x: 0, y: 0, rot: 0,
+        vx: e.flingX !== undefined ? e.flingX : away * 2.4,
+        vy: e.flingY !== undefined ? e.flingY : -3.8,
+        spin: (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.16), life: 44 });
+      if (corpses.length > 24) { corpses.shift(); }
+    }
     if (e.frozen > 0) {
       /* A frozen foe shatters into ice. */
       burst(e.x + e.w / 2, e.y + e.h / 2, '#8fe8ff', 18, 4);
@@ -1677,6 +1943,7 @@
         vx: 0, vy: -3.2,
         hp: t.hp, maxHp: t.hp,
         armour: null, shield: false, splits: false, child: true,
+        alertable: false, alert: false, alertT: 0, panic: 0,
         alive: true, hurt: 0, cd: 20, animT: 0,
         artDy: t.artDy || 0, frozen: 0, iceSlow: 0
       };
@@ -1735,6 +2002,7 @@
     game.frame++;
     game.timer++;
     if (game.shake > 0) { game.shake--; }
+    if (game.flash > 0) { game.flash--; }
     if (jumpBuffer > 0) { jumpBuffer--; }
     if (menu.msgT > 0) { menu.msgT--; }
     for (var sk in springs) { if (springs[sk] > 0) { springs[sk]--; } }
@@ -1745,6 +2013,7 @@
   function clearEdges() {
     pauseEdge = false;
     digEdge = false;
+    powEdge = false;
     throwEdge = false;
     confirmEdge = false;
     navEdge = 0;
@@ -1816,6 +2085,7 @@
     game.score = 0;
     game.maxHearts = START_HEARTS;
     game.hearts = START_HEARTS;
+    carryNinja = 'star';
     loadLevel(game.level);
     goMode('play');
   }
@@ -1903,7 +2173,9 @@
 
     if (game.mode === 'dead') {
       updateParticles();
-      if (game.timer > 55) {
+      updateCorpses();
+      /* Back in the fight in under half a second. */
+      if (game.timer > 24) {
         if (game.hearts <= 0 && secondWind()) {
           respawnAtSafeSpot();
           goMode('play');
@@ -1920,9 +2192,13 @@
     if (game.mode === 'clear') {
       updateParticles();
       updateToasts();
+      updateBlasts();
+      updateCorpses();
       if (game.timer === 1) { bankRun(); }
-      if (game.timer > 100 || (game.timer > 30 && consumeConfirm())) {
+      if (game.finale && game.timer < 90) { finaleTick(); }
+      if (game.timer > (game.finale ? 150 : 100) || (game.timer > 30 && consumeConfirm())) {
         saveBest();
+        carryNinja = player.ninja || 'star';
         var next = game.level + 1;
         if (next >= LEVELS.length) {
           Sound.win();
@@ -1948,8 +2224,11 @@
       if (game.timer > 40) {
         if (backEdge) { Sound.menu(); goMode('levels'); return; }
         if (consumeConfirm()) {
+          var cp = level.checkpoint;
           game.hearts = game.maxHearts;
+          carryNinja = 'star';
           loadLevel(game.level);
+          startAtCheckpoint(cp);
           goMode('play');
         }
       }
@@ -1981,6 +2260,9 @@
     updateEnemies();
     updateShurikens();
     updateBlasts();
+    updateCages();
+    updateBurning();
+    updateCorpses();
     updateBones();
     updateCoins();
     updatePowerups();
@@ -2013,6 +2295,8 @@
       game.score += 25;
       Sound.win();
       burst(flag.x + 5, flag.y + 10, '#ffd93d', 24, 4);
+      /* Fly away on a kite while the place blows up behind you. */
+      game.finale = !customLevel && !level.boss;
       goMode('clear');
     }
 
@@ -2022,8 +2306,29 @@
   /* The camera follows you sideways all the time. Up and down it only
      moves when you leave a calm band in the middle of the screen, so a
      normal jump does not make the whole picture bounce. */
+  function finaleTick() {
+    var p = player;
+    p.onGround = false;
+    p.vx = 0;
+    p.y -= 1.25;
+    p.x += 0.7;
+    p.animT++;
+    if (game.timer % 6 !== 3) { return; }
+    var bx = cam.x + 20 + Math.random() * (VIEW_W - 40);
+    var by = cam.y + 70 + Math.random() * (VIEW_H - 100);
+    blasts.push({ x: bx, y: by, r: 4, max: 20 + Math.random() * 16, t: 0 });
+    burst(bx, by, '#ffb04a', 14, 4.2);
+    burst(bx, by, '#3a3d4a', 6, 2.6, 3);
+    NinjaTerrain.blastCells(level.grid, bx, by, 22, breakBlock);
+    game.shake = Math.max(game.shake, 9);
+    game.flash = 2;
+    Sound.stomp();
+  }
+
   function updateCamera() {
-    var tx = clamp(player.x + player.w / 2 - VIEW_W / 2, 0, Math.max(0, level.pxW - VIEW_W));
+    /* Look a little way ahead of the ninja, so you see what is coming. */
+    cam.look = (cam.look || 0) + (player.facing * 26 - (cam.look || 0)) * 0.05;
+    var tx = clamp(player.x + player.w / 2 + cam.look - VIEW_W / 2, 0, Math.max(0, level.pxW - VIEW_W));
     cam.x += (tx - cam.x) * 0.16;
     if (Math.abs(cam.x - tx) < 0.4) { cam.x = tx; }
 
@@ -2163,6 +2468,7 @@
     game.coinsGot = 0;
     game.noHit = true;
     game.windUsed = false;
+    carryNinja = 'star';
     menu.world = game.world;
     menu.level = idx - firstLevelOf(game.world);
     loadLevel(idx);
@@ -2275,6 +2581,9 @@
     if (input.digHeld || digEdge) { dig(); }
     if (p.invuln > 0) { p.invuln--; }
     if (p.throwCd > 0) { p.throwCd--; }
+    if (p.powCd > 0) { p.powCd--; }
+    if (p.slashT > 0) { p.slashT--; }
+    if (powEdge) { doPow(); }
     if (p.starT > 0) {
       p.starT--;
       if (p.starT === 0) { toast('STAR GONE', '#ffd93d'); }
@@ -2292,6 +2601,28 @@
     }
 
     var dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+    /* --- SHADOW DASH --------------------------------------------- */
+    /* A straight, fast rush. Nothing can hurt you, foes in the way are cut
+       down, and soft rock in the way breaks. */
+    if (p.dashT > 0) {
+      p.dashT--;
+      p.vx = p.facing * 6.2;
+      p.vy = 0;
+      burst(p.x + 5, p.y + 8, '#8fa7ff', 2, 0.8);
+      p.bumped = false;
+      p.x += p.vx;
+      resolveX(p);
+      if (p.bumped) {
+        var dcx = Math.floor((p.facing > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
+        chipBlock(dcx, Math.floor((p.y + 2) / TILE), 2);
+        chipBlock(dcx, Math.floor((p.y + p.h - 2) / TILE), 2);
+      }
+      p.x = clamp(p.x, 0, level.pxW - p.w);
+      if (p.dashT === 0) { p.vx = p.facing * RUN_SPEED; }
+      afterPlayerMove();
+      return;
+    }
 
     /* --- LADDERS ------------------------------------------------- */
     var onLadderTile = tileHere(p, '|');
@@ -2343,6 +2674,9 @@
     if (!p.onGround && p.vy > 0 && dir !== 0 && wallBeside(p, dir)) {
       p.wallDir = dir;
       if (p.vy > WALL_SLIDE_MAX) { p.vy = WALL_SLIDE_MAX; }
+      /* Keep jump held and the ninja scrambles up the wall. One wall is
+         enough, so no hole in the ground can trap you. */
+      if (input.jumpHeld && jumpBuffer <= 0) { p.vy = -WALL_CLIMB; }
       p.wallSlide++;
       p.jumpsLeft = Math.max(p.jumpsLeft, 1);
       if (game.frame % 6 === 0) {
@@ -2375,6 +2709,9 @@
     resolveY(p);
     landOnIce(p, wasBottom);
     squashNinja(p, wasGround, impact);
+    if (p.onGround && Math.abs(p.vx) > 2 && game.frame % 8 === 0) {
+      burst(p.x + 5 - p.facing * 4, p.y + 15, '#b9c2d6', 1, 1);
+    }
 
     /* Springs throw you high in the air. */
     if (p.onGround && p.hitTile === 'T') {
@@ -2421,6 +2758,10 @@
          stomp it, because you stand on it instead. */
       if (e.frozen > 0) { continue; }
       if (!overlap(p, e)) { continue; }
+      if (p.dashT > 0) {
+        if (e.hurt <= 0) { e.flingX = p.facing * 4; damageEnemy(e, e.kind === 'boss' ? 2 : 99); }
+        continue;
+      }
       var headTop = e.y + (e.kind === 'boss' ? Math.round(e.h * 0.45) : Math.round(e.h * 0.55));
       if (p.vy > 0.8 && (p.y + p.h) < headTop) {
         /* Landing on a head always hurts, even through armour. */
@@ -2591,7 +2932,7 @@
 
       if (e.ai === 'hop') { updateHopper(e); }
       else if (e.ai === 'jumper') { updateJumper(e); }
-      else { e.vx = e.dir * e.speed; }
+      else { walkBrain(e); }
 
       e.bumped = false;
       e.x += e.vx;
@@ -2603,9 +2944,50 @@
 
       if (e.y > level.pxH + 24) { e.alive = false; continue; }
 
-      if (e.ai === 'walk') { turnAtEdges(e); }
+      /* A long drop hurts. Dig or blast the ground from under a foe. */
+      if (e.ai === 'walk') {
+        if (!e.onGround) {
+          if (e.peakY === undefined || e.y < e.peakY) { e.peakY = e.y; }
+        } else {
+          var drop = e.peakY === undefined ? 0 : e.y - e.peakY;
+          e.peakY = undefined;
+          if (drop > 52) {
+            burst(e.x + e.w / 2, e.y + e.h, '#b9c2d6', 6, 2);
+            if (damageEnemy(e, drop > 100 ? 4 : 2, 'blast')) { continue; }
+          }
+        }
+      }
+
+      if (e.ai === 'walk' && !(e.panic > 0)) { turnAtEdges(e); }
       enemyShoot(e);
     }
+  }
+
+  /* A foot soldier walks its beat until it sees you. Then it stops for a
+     moment, and then it charges. A bang near it makes it run away, and a
+     runner does not look where it is going. */
+  function walkBrain(e) {
+    var sp = e.speed;
+    if (e.alertable) {
+      var dx = (player.x + 5) - (e.x + e.w / 2), dy = (player.y + 7) - (e.y + e.h / 2);
+      if (e.panic > 0) {
+        e.panic--;
+        sp = 1.5;
+      } else if (e.alert) {
+        if (e.alertT > 0) { e.alertT--; sp = 0; }
+        else {
+          if (Math.abs(dx) > 6) { e.dir = dx >= 0 ? 1 : -1; }
+          sp = 1.15;
+          if (Math.abs(dx) > 180 || Math.abs(dy) > 64) { e.alert = false; }
+        }
+      } else if (!player.dying && Math.abs(dx) < 105 && Math.abs(dy) < 26 &&
+                 (dx * e.dir > 0 || Math.abs(dx) < 36)) {
+        e.alert = true;
+        e.alertT = 20;
+        e.dir = dx >= 0 ? 1 : -1;
+      }
+    }
+    e.vx = e.dir * sp;
   }
 
   /* Walkers turn round at a wall, at the edge of a hole, and at spikes. */
@@ -3239,7 +3621,7 @@
       var tile = tileAt(cx, cy);
       var hitWall = isSolid(tile);
 
-      if (hitWall && !s.blast && canBreak(cx, cy) && s.wk !== 'ice' && s.wk !== 'flame') {
+      if (hitWall && !s.blast && canBreak(cx, cy) && s.wk !== 'ice' && (s.wk !== 'flame' || tile === 'w')) {
         var broken = chipBlock(cx, cy, s.breaks ? 2 : 1);
         hitWall = !(broken && s.wk === 'laser');
       }
@@ -3262,6 +3644,11 @@
           var barrel = hazards.barrels[bi];
           if (barrel.spent || !overlap(s, barrel)) { continue; }
           NinjaHazards.arm(barrel);
+          if (!s.pierce && !s.home) { gone = true; break; }
+        }
+        for (var gi = 0; gi < cages.length; gi++) {
+          if (cages[gi].open || !overlap(s, cages[gi])) { continue; }
+          openCage(cages[gi]);
           if (!s.pierce && !s.home) { gone = true; break; }
         }
       }
@@ -3574,10 +3961,145 @@
     }
   }
 
+  function drawTank(x, y, fuse) {
+    var flash = fuse >= 0 && Math.floor(fuse / 6) % 2 === 0;
+    ctx.fillStyle = '#05060d';
+    ctx.fillRect(x, y, 14, 15);
+    ctx.fillStyle = flash ? '#fff3b0' : '#5f8a4e';
+    ctx.fillRect(x + 1, y + 1, 12, 13);
+    ctx.fillStyle = '#8fbf6a';
+    ctx.fillRect(x + 2, y + 1, 2, 13);
+    ctx.fillStyle = '#2f4a2a';
+    ctx.fillRect(x + 1, y + 4, 12, 1);
+    ctx.fillRect(x + 1, y + 10, 12, 1);
+    ctx.fillStyle = '#ffd93d';
+    ctx.fillRect(x + 5, y + 5, 5, 5);
+    ctx.fillStyle = '#e23c3c';
+    ctx.fillRect(x + 6, y + 6, 3, 3);
+    if (fuse >= 0) {
+      ctx.fillStyle = '#ffd93d';
+      ctx.fillRect(x + 6, y - 4, 2, 3);
+    }
+  }
+
+  /* A cage with a ninja in it. Touch it, cut it or shoot it to open it. */
+  function drawCages() {
+    for (var i = 0; i < cages.length; i++) {
+      var c = cages[i];
+      if (c.x + 16 < cam.x || c.x > cam.x + VIEW_W) { continue; }
+      var x = c.x, y = c.y;
+      if (c.open) {
+        ctx.fillStyle = '#05060d';
+        ctx.fillRect(x - 1, y + 12, 16, 4);
+        ctx.fillStyle = '#8a93a6';
+        ctx.fillRect(x, y + 13, 14, 2);
+        ctx.fillRect(x, y + 9, 2, 4);
+        ctx.fillRect(x + 12, y + 10, 2, 3);
+        continue;
+      }
+      var bob = Math.floor(c.t / 20) % 2;
+      ctx.fillStyle = '#05060d';
+      ctx.fillRect(x - 1, y - 1, 16, 17);
+      ctx.fillStyle = '#161a2b';
+      ctx.fillRect(x, y, 14, 15);
+      /* the ninja inside, waiting */
+      ctx.fillStyle = '#3d4563';
+      ctx.fillRect(x + 4, y + 8 - bob, 6, 6);
+      ctx.fillStyle = '#59628a';
+      ctx.fillRect(x + 4, y + 3 - bob, 6, 5);
+      ctx.fillStyle = '#ffd93d';
+      ctx.fillRect(x + 3, y + 4 - bob, 8, 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 5, y + 6 - bob, 1, 1);
+      ctx.fillRect(x + 8, y + 6 - bob, 1, 1);
+      /* bars */
+      ctx.fillStyle = '#aeb9cb';
+      for (var b = 0; b < 4; b++) { ctx.fillRect(x + 1 + b * 4, y, 1, 15); }
+      ctx.fillStyle = '#cfd8e8';
+      ctx.fillRect(x, y, 14, 2);
+      ctx.fillRect(x, y + 13, 14, 2);
+      if (Math.floor(game.frame / 24) % 2 === 0) {
+        text('HELP', x + 7, y - 6, 7, '#ffd93d');
+      }
+    }
+  }
+
+  /* A banner on a pole. It goes up, in green, when you touch it. */
+  function drawCheckpoints() {
+    for (var i = 0; i < checkpoints.length; i++) {
+      var c = checkpoints[i];
+      if (c.x + 30 < cam.x || c.x > cam.x + VIEW_W) { continue; }
+      var x = c.x, y = c.y;
+      ctx.fillStyle = '#05060d';
+      ctx.fillRect(x + 4, y - 1, 4, c.h + 1);
+      ctx.fillStyle = '#d8d8d8';
+      ctx.fillRect(x + 5, y, 2, c.h);
+      var by = y + 18 - Math.round(c.up * 17);
+      var wave = c.on ? Math.round(Math.sin(game.frame * 0.14 + i) * 1.5) : 0;
+      ctx.fillStyle = '#05060d';
+      ctx.fillRect(x + 7, by - 1, 15 + wave, 11);
+      ctx.fillStyle = c.on ? '#3fbf7a' : '#6b7280';
+      ctx.fillRect(x + 7, by, 14 + wave, 9);
+      ctx.fillStyle = c.on ? '#b8ffd6' : '#9aa2b0';
+      ctx.fillRect(x + 10, by + 3, 3, 3);
+      ctx.fillRect(x + 15, by + 3, 3, 3);
+    }
+  }
+
+  function drawCorpses() {
+    for (var i = 0; i < corpses.length; i++) {
+      var c = corpses[i], e = c.e;
+      var mx = e.x + e.w / 2, my = e.y + e.h / 2;
+      ctx.save();
+      ctx.globalAlpha = clamp(c.life / 14, 0, 1);
+      ctx.translate(mx + c.x, my + c.y);
+      ctx.rotate(c.rot);
+      ctx.translate(-mx, -my);
+      ((ART && ART[e.char]) || drawZombie)(e);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* A straw hat, a red coat and a short blade. */
+  function drawGrunt(e) {
+    var dx = Math.round(e.x), dy = Math.round(e.y);
+    var f = e.dir >= 0 ? 1 : -1;
+    var run = e.alert && !(e.alertT > 0) || e.panic > 0;
+    var swing = Math.round(Math.sin(e.animT * (run ? 0.5 : 0.22)) * 2);
+    var COAT = e.color, DARK = '#7a2f22', SKIN = '#e8c39a', HAT = '#d9bf7a', HAT_D = '#a8904e';
+    var parts = [];
+    parts.push([dx + 2 + swing, dy + 11, 3, 4, DARK]);
+    parts.push([dx + 7 - swing, dy + 11, 3, 4, DARK]);
+    parts.push([dx + 2, dy + 6, 8, 6, COAT]);
+    parts.push([dx + 2, dy + 9, 8, 1, '#2a1a16']);
+    if (e.panic > 0) {
+      /* hands in the air */
+      parts.push([dx, dy + 2, 2, 5, COAT]);
+      parts.push([dx + 10, dy + 2, 2, 5, COAT]);
+    } else {
+      parts.push([f > 0 ? dx + 9 : dx - 4, dy + 7, 7, 1, '#dfe6f2']);
+      parts.push([f > 0 ? dx + 8 : dx + 2, dy + 7, 2, 3, DARK]);
+    }
+    parts.push([dx + 3, dy + 3, 6, 3, SKIN]);
+    parts.push([dx, dy + 2, 12, 2, HAT]);
+    parts.push([dx + 3, dy, 6, 2, HAT_D]);
+    drawSprite(parts);
+    ctx.fillStyle = '#05060d';
+    ctx.fillRect(f > 0 ? dx + 7 : dx + 4, dy + 4, 1, 1);
+    if (e.alert && e.alertT > 0) { text('!', dx + 6, dy - 6, 11, '#ffd93d'); }
+    if (e.panic > 0 && Math.floor(e.animT / 6) % 2 === 0) {
+      ctx.fillStyle = '#8fe8ff';
+      ctx.fillRect(dx + (f > 0 ? -2 : 12), dy + 1, 1, 2);
+    }
+  }
+
   function drawHazards() {
     hazards.barrels.forEach(function (b) {
       if (!b.spent && b.x + b.w >= cam.x && b.x <= cam.x + VIEW_W &&
-          b.y + b.h >= cam.y && b.y <= cam.y + VIEW_H) { drawBarrel(b.x, b.y, b.fuse); }
+          b.y + b.h >= cam.y && b.y <= cam.y + VIEW_H) {
+        if (b.big) { drawTank(b.x, b.y, b.fuse); } else { drawBarrel(b.x, b.y, b.fuse); }
+      }
     });
     hazards.blocks.forEach(function (b) {
       if (b.phase !== 'spent' && b.x + 16 >= cam.x && b.x <= cam.x + VIEW_W &&
@@ -3633,6 +4155,20 @@
               ctx.fillRect(x + 8, y + 8, 4, 2);
             }
           }
+        } else if (ch === 'w') {
+          /* rope bridge: planks hung on two ropes */
+          ctx.fillStyle = '#05060d';
+          ctx.fillRect(x, y, TILE, 7);
+          ctx.fillStyle = '#8a5a2e';
+          ctx.fillRect(x, y + 1, 7, 5);
+          ctx.fillRect(x + 8, y + 1, 7, 5);
+          ctx.fillStyle = '#c89a5a';
+          ctx.fillRect(x, y + 1, 7, 2);
+          ctx.fillRect(x + 8, y + 1, 7, 2);
+          ctx.fillStyle = '#e6d3a3';
+          ctx.fillRect(x, y - 5, TILE, 1);
+          ctx.fillRect(x + 3, y - 5, 1, 5);
+          ctx.fillRect(x + 11, y - 5, 1, 5);
         } else if (ch === '=') {
           ctx.fillStyle = pal.plank;
           ctx.fillRect(x, y, TILE, 8);
@@ -3828,6 +4364,11 @@
       BELT = RED;
       TAIL = '#b8352a';
     }
+    /* A freed ninja wears the colour of its weapon on its headband. */
+    if (p.ninja && p.ninja !== 'star' && WEAPONS[p.ninja]) {
+      RED = WEAPONS[p.ninja].color;
+      TAIL = RED;
+    }
     if (p.starT > 0) {
       var RAINBOW = ['#ffd93d', '#ff6b6b', '#5ad2ff', '#a8ff5a'];
       var k = Math.floor(game.frame / 4) % 4;
@@ -3886,6 +4427,37 @@
     c.translate(-footX, -footY);
     drawSprite(parts, c);
     c.restore();
+
+    /* the sword cut */
+    if (p.slashT > 0) {
+      var sxc = dx + 6 + f * 9, syc = dy + 8;
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2;
+      c.globalAlpha = p.slashT / 7;
+      c.beginPath();
+      c.arc(sxc, syc, 9, f > 0 ? -1.3 : Math.PI - 1.3, f > 0 ? 1.3 : Math.PI + 1.3);
+      c.stroke();
+      c.globalAlpha = 1;
+      c.lineWidth = 1;
+    }
+  }
+
+  function drawKite(p) {
+    var kx = Math.round(p.x) + 5, ky = Math.round(p.y) - 22;
+    ctx.strokeStyle = '#e6d3a3';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(kx, ky + 8); ctx.lineTo(kx, ky + 22); ctx.stroke();
+    ctx.fillStyle = '#05060d';
+    ctx.beginPath();
+    ctx.moveTo(kx, ky - 9); ctx.lineTo(kx + 15, ky + 1); ctx.lineTo(kx, ky + 10); ctx.lineTo(kx - 15, ky + 1);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e23c3c';
+    ctx.beginPath();
+    ctx.moveTo(kx, ky - 7); ctx.lineTo(kx + 13, ky + 1); ctx.lineTo(kx, ky + 8); ctx.lineTo(kx - 13, ky + 1);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd93d';
+    ctx.fillRect(kx - 1, ky - 3, 2, 8);
+    ctx.fillRect(kx - 7, ky, 14, 2);
   }
 
   function drawZombie(e) {
@@ -4427,7 +4999,13 @@
     var W = WEAPONS[wk];
     var y = 44;
     ctx.fillStyle = 'rgba(4,6,14,0.55)';
-    ctx.fillRect(4, y - 8, wk === 'star' ? 66 : 84, 18);
+    ctx.fillRect(4, y - 8, wk === 'star' ? 66 : 84, 26);
+    /* the POWER moves you have left */
+    for (var pi = 0; pi < POW_MAX; pi++) {
+      ctx.fillStyle = pi < player.pow ? '#ffd93d' : 'rgba(255,255,255,0.2)';
+      ctx.fillRect(8 + pi * 9, y + 11, 6, 4);
+    }
+    text('POWER', 38, y + 15, 7, 'rgba(255,255,255,0.7)', 'left');
     ctx.save();
     ctx.translate(13, y + 1);
     drawWeaponIcon(ctx, wk, -6, -6);
@@ -4491,11 +5069,11 @@
 
     text('KEYBOARD', VIEW_W / 2, 150, 11, '#ffd93d');
     text('ARROWS or A D: move   SPACE: jump   X: shoot', VIEW_W / 2, 163, 10, 'rgba(255,255,255,0.85)');
-    text('Hold C: dig   P or Escape: pause', VIEW_W / 2, 175, 10, 'rgba(255,255,255,0.85)');
-    text('Hold towards a wall, then jump to kick off.', VIEW_W / 2, 187, 10, 'rgba(255,255,255,0.85)');
+    text('Hold C: dig   V: power move   P or Escape: pause', VIEW_W / 2, 175, 10, 'rgba(255,255,255,0.85)');
+    text('Jump at a wall to kick off. Hold jump to climb it.', VIEW_W / 2, 187, 10, 'rgba(255,255,255,0.85)');
     text('TOUCH: use the round buttons', VIEW_W / 2, 203, 10, 'rgba(255,255,255,0.85)');
     text('Hold DIG to dig. Tap PAUSE to pause.', VIEW_W / 2, 215, 10, 'rgba(255,255,255,0.85)');
-    text('8 worlds. 48 levels. 8 bosses. 3 gems per level.', VIEW_W / 2, 232, 10, '#7ad8c8');
+    text('Break the cages. Free the ninjas. Blow it all up.', VIEW_W / 2, 232, 10, '#7ad8c8');
 
     if (Math.floor(game.frame / 30) % 2 === 0) {
       text('PRESS SPACE  or  TAP TO START', VIEW_W / 2, 252, 13, '#ffffff');
@@ -6688,7 +7266,7 @@
         'N': drawShadow, 'Y': drawGhost,
         'A': drawHarpy, 'E': drawCloudGolem,
         'L': drawSlime, 'O': drawCrystalCrab,
-        'f': drawDrone, 'j': drawSentry,
+        'f': drawDrone, 'j': drawSentry, 'm': drawGrunt,
         'K': drawSkullKing, 'J': drawFrostGiant, 'Q': drawMummyLord,
         'D': drawFireDragon, 'X': drawShadowMaster,
         'b': drawStormBird, '8': drawCrystalQueen, '9': drawIronTitan
@@ -6810,6 +7388,8 @@
     drawTiles();
     drawHazards();
     drawHint();
+    drawCheckpoints();
+    drawCages();
     drawFlag();
     drawCoins();
     drawPowerups();
@@ -6834,8 +7414,10 @@
       ctx.restore();
     }
 
+    drawCorpses();
     drawBones();
     drawShurikens();
+    if (game.mode === 'clear' && game.finale) { drawKite(player); }
     if (game.mode !== 'dead') { drawNinja(player); }
     if (player.digT > 0) {
       ctx.strokeStyle = '#ffd99a';
@@ -6851,10 +7433,17 @@
 
     ctx.restore();
 
+    if (game.flash > 0 && game.mode !== 'paused') {
+      ctx.fillStyle = 'rgba(255,244,214,' + Math.min(0.4, game.flash * 0.09) + ')';
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+
     drawHUD();
     if (game.mode === 'paused') { drawPause(); }
 
-    if (game.mode === 'clear') {
+    if (game.mode === 'clear' && game.finale && game.timer < 60) {
+      /* watch the fireworks first */
+    } else if (game.mode === 'clear') {
       var lines = [
         { t: customLevel ? 'YOU MADE IT!' : 'LEVEL CLEAR', s: 30, c: '#ffd93d' },
         { t: 'Score ' + game.score + '    Coins ' + game.runCoins, s: 14 }
@@ -6865,7 +7454,7 @@
       if (customLevel) { lines.push({ t: 'Edit level above, or tap to try again.', s: 12 }); }
       drawOverlayCentre(lines);
     } else if (game.mode === 'dead') {
-      drawOverlayCentre([{ t: 'OUCH', s: 30, c: '#ff6b6b' }]);
+      text('OUCH', VIEW_W / 2, VIEW_H / 2 - 20, 26, '#ff6b6b');
     } else if (game.mode === 'gameover') {
       drawOverlayCentre([
         { t: 'GAME OVER', s: 30, c: '#ff6b6b' },
@@ -6920,6 +7509,13 @@
     get weaponBoxes() { return weaponBoxes; },
     get hint() { return hint; },
     get shurikens() { return shurikens; },
+    get cages() { return cages; },
+    get checkpoints() { return checkpoints; },
+    get corpses() { return corpses; },
+    ninjas: NINJAS,
+    pow: function () { powEdge = true; },
+    becomeNinja: becomeNinja,
+    openCage: openCage,
     get hazards() { return hazards; },
     get customPlaying() { return !!customLevel; },
     openEditor: openEditor,

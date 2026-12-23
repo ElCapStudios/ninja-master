@@ -28,7 +28,7 @@ const ROOM_W = 15;
 const ROOM_H = 17;
 const RUN_FLOOR = 14;
 
-const SOLID_SET = '#=T/v';
+const SOLID_SET = '#=T/vw';
 
 const WORLD_NAMES = [
   'Green Woods', 'Frost Peak', 'Sand Tomb', 'Fire Keep',
@@ -46,7 +46,9 @@ const ALL_BOSS_CH = 'KJQDXb89';
 /* Weapon boxes. '7' is the ice gun. */
 const CORE_WEAPON_CH = '123456';
 const ALL_WEAPON_CH = '1234567';
-const LEGAL = '.#=^~T%+|/PFoHM*BRkgev' + ALL_WEAPON_CH + ALL_ENEMY_CH + ALL_BOSS_CH;
+/* c = cage, x = checkpoint banner, t = fuel tank, w = rope bridge, m = foot soldier. */
+const EXTRA_CH = 'cxtwm';
+const LEGAL = '.#=^~T%+|/PFoHM*BRkgev' + EXTRA_CH + ALL_WEAPON_CH + ALL_ENEMY_CH + ALL_BOSS_CH;
 const LAVA_WORLDS = [3, 6];
 
 // ---------------------------------------------------------------------------
@@ -378,10 +380,16 @@ function checkOne(level, index) {
     else if (bossHere[0].ch !== BOSSES[world]) say('wrong boss letter for world ' + world);
   } else if (bossHere.length) say('a normal level must have no boss');
 
-  findAll(grid, ALL_ENEMY_CH + ALL_BOSS_CH).forEach(function (e) {
+  findAll(grid, ALL_ENEMY_CH + ALL_BOSS_CH + 'mcx').forEach(function (e) {
     const under = e.y + 1 < H ? rows[e.y + 1][e.x] : '.';
     if (SOLID_SET.indexOf(under) < 0) say('"' + e.ch + '" at ' + e.x + ',' + e.y + ' stands on nothing');
   });
+  if (!boss) {
+    const cageN = findAll(grid, 'c').length, bannerN = findAll(grid, 'x').length;
+    if (cageN < 2 || cageN > 4) say('wants 2 to 4 cages, found ' + cageN);
+    if (bannerN < 1 || bannerN > 3) say('wants 1 to 3 checkpoints, found ' + bannerN);
+  }
+  if (findAll(grid, 'm').length > 16) say('wants at most 16 foot soldiers');
 
   if (LAVA_WORLDS.indexOf(world) < 0 && findAll(grid, '~').length) {
     say('world ' + world + ' must have no lava or deep water');
@@ -513,7 +521,7 @@ function checkOne(level, index) {
     gems.concat(findAll(grid, 'k')).forEach(function (it) {
       if (!result.reachable(it.x, it.y)) say('dig pattern ' + pattern + ' cuts off ' + it.ch + ' at ' + it.x + ',' + it.y);
     });
-    const hazardCount = findAll(grid, 'ev').length;
+    const hazardCount = findAll(grid, 'evt').length;
     if (hazardCount > 6) { say('campaign hazard check allows up to 6 hazards per map'); continue; }
     for (let triggers = 0; hazardCount && triggers < (1 << hazardCount); triggers++) {
       const state = hazards.simulate(dug.map(r => r.join('')), mask, triggers);

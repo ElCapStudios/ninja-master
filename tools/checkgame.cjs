@@ -130,6 +130,19 @@ function game(save, options = {}) {
   return { n, t, tick, key, tap, node, win, doc, storage, draws, previewDraws, looks: win.NinjaLooks, options };
 }
 
+
+/* A floor tile in a run level that may break, with clear air around it. */
+function softFloor(g) {
+  const grid = g.n.level.grid, T = g.win.NinjaTerrain;
+  for (let x = 12; x < grid[0].length - 12; x++) {
+    let clear = true;
+    for (let dx = -3; dx <= 3; dx++) if (grid[13][x + dx] !== '.' || grid[12][x + dx] !== '.') clear = false;
+    const foe = g.n.enemies.some(function (e) { return Math.abs(e.x - x * 16) < 80; });
+    if (clear && !foe && grid[16][x] === '#' && T.canBreak(grid, g.n.level.protected, x, 14)) return x;
+  }
+  assert.fail('level has no breakable floor tile to test with');
+}
+
 function customizer(g = game()) {
   assert.ok(g.looks, 'the running game must load the character customizer');
   g.node('btn-customizer').fire('click');
@@ -404,7 +417,7 @@ const tests = {
     assert.equal(g.n.hazards.blocks[0].phase, 'idle');
     assert.equal(g.n.hazards.barrels[0].fuse, -1);
     assert.equal(g.n.level.grid[12][8], '/');
-    g.t.breakBlock(8, 12); g.tick(); g.t.killPlayer(); g.tick(56);
+    g.t.breakBlock(8, 12); g.tick(); g.t.killPlayer(); g.tick(25);
     assert.equal(g.n.hazards.blocks[0].phase, 'idle', 'death resets a pending warning');
     g.tick(); assert.equal(g.n.hazards.blocks[0].warning, 60, 'surviving unsupported tiles give a fresh full warning');
   },
@@ -998,24 +1011,24 @@ const tests = {
   },
   'fired stars, lasers and rockets use the terrain rules': function () {
     for (const weapon of ['star', 'laser', 'rocket']) {
-      const g = game(); g.n.goTo(0); g.n.giveWeapon(weapon);
-      g.n.player.x = 31 * 16 - 11; g.n.player.y = 14 * 16 - 6;
+      const g = game(); g.n.goTo(0); const X = softFloor(g); g.n.giveWeapon(weapon);
+      g.n.player.x = X * 16 - 11; g.n.player.y = 14 * 16 - 6;
       g.n.player.facing = 1;
       g.t.doThrow(); g.t.updateShurikens();
       if (weapon === 'star') {
-        assert.equal(g.n.level.grid[14][31], '#');
+        assert.equal(g.n.level.grid[14][X], '#');
         g.n.player.throwCd = 0; g.t.doThrow(); g.t.updateShurikens();
       }
-      assert.equal(g.n.level.grid[14][31], '.', weapon);
-      assert.equal(g.n.level.grid[16][31], '#', weapon + ' must leave bedrock');
+      assert.equal(g.n.level.grid[14][X], '.', weapon);
+      assert.equal(g.n.level.grid[16][X], '#', weapon + ' must leave bedrock');
       if (weapon === 'laser') assert.ok(g.n.shurikens.length, 'laser must pass through broken earth');
     }
   },
   'up and down aim dig without changing world boundaries': function () {
-    const g = game(); g.n.goTo(0);
-    g.n.player.x = 31 * 16 + 3; g.n.player.y = 14 * 16 - 15;
+    const g = game(); g.n.goTo(0); const X = softFloor(g);
+    g.n.player.x = X * 16 + 3; g.n.player.y = 14 * 16 - 15;
     g.n.input.down = true; g.n.input.digHeld = true; g.tick();
-    assert.equal(g.n.level.grid[14][31], '.');
+    assert.equal(g.n.level.grid[14][X], '.');
     g.n.input.down = false; g.n.input.up = true;
     g.n.goTo(2);
     g.t.breakBlock(15, 20);
@@ -1025,14 +1038,14 @@ const tests = {
     assert.equal(g.t.breakBlock(15, 0), false);
   },
   'stars chip earth, blasts carve holes and protected blocks survive': function () {
-    const g = game(); g.n.goTo(0);
-    assert.equal(g.t.chipBlock(31, 14, 1), false);
-    assert.equal(g.n.level.grid[14][31], '#');
-    assert.equal(g.t.chipBlock(31, 14, 1), true);
+    const g = game(); g.n.goTo(0); const X = softFloor(g);
+    assert.equal(g.t.chipBlock(X, 14, 1), false);
+    assert.equal(g.n.level.grid[14][X], '#');
+    assert.equal(g.t.chipBlock(X, 14, 1), true);
     g.n.goTo(0);
-    g.t.doBlast(31 * 16 + 8, 14 * 16 + 8, 30, 4);
-    assert.equal(g.n.level.grid[14][31], '.');
-    assert.equal(g.n.level.grid[16][31], '#');
+    g.t.doBlast(X * 16 + 8, 14 * 16 + 8, 30, 4);
+    assert.equal(g.n.level.grid[14][X], '.');
+    assert.equal(g.n.level.grid[16][X], '#');
     assert.equal(g.t.breakBlock(0, 14), false);
     g.n.goTo(5);
     const original = g.n.level.grid.map(function (r) { return r.join(''); }).join('\n');
@@ -1040,9 +1053,9 @@ const tests = {
     assert.equal(g.n.level.grid.map(function (r) { return r.join(''); }).join('\n'), original);
   },
   'removed checkpoint footing cannot cause a death loop': function () {
-    const g = game(); g.n.goTo(0);
-    g.t.safeSpot.x = 31 * 16 + 3; g.t.safeSpot.y = 14 * 16 - 15;
-    g.t.breakBlock(31, 14);
+    const g = game(); g.n.goTo(0); const X = softFloor(g);
+    g.t.safeSpot.x = X * 16 + 3; g.t.safeSpot.y = 14 * 16 - 15;
+    g.t.breakBlock(X, 14);
     g.t.respawn();
     assert.equal(g.n.player.x, g.t.spawn.x);
     assert.equal(g.n.player.y, g.t.spawn.y);

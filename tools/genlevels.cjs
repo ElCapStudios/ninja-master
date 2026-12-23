@@ -23,6 +23,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const terrain = require('../terrain.js');
+const hazards = require('../hazards.js');
 
 const OUT = path.join(__dirname, '..', 'levels.js');
 
@@ -44,7 +46,7 @@ const MAXDX_WALL = [0, 3, 3, 2];
 const SPRING_RISE = 6;   // a spring lifts 7.6 rows, we only trust 6
 const SPRING_DX = 2;
 
-const SOLID_SET = '#=T/v';
+const SOLID_SET = '#=T/vw';
 
 // ---------------------------------------------------------------------------
 // the letters
@@ -74,7 +76,10 @@ const WEAPONS = ['1', '2', '3', '4', '5', '6', '7'];
 const CORE_WEAPONS = ['1', '2', '3', '4', '5', '6'];
 const CORE_WEAPON_CH = '123456';
 const ALL_WEAPON_CH = '1234567';
-const LEGAL = '.#=^~T%+|/PFoHM*BRkgev' + ALL_WEAPON_CH + ALL_ENEMY_CH + ALL_BOSS_CH;
+/* c = cage with a ninja to free, x = checkpoint banner, t = fuel tank,
+   w = rope bridge, m = foot soldier (any world, comes in packs). */
+const EXTRA_CH = 'cxtwm';
+const LEGAL = '.#=^~T%+|/PFoHM*BRkgev' + EXTRA_CH + ALL_WEAPON_CH + ALL_ENEMY_CH + ALL_BOSS_CH;
 
 // lava and deep water belong only to Fire Keep and Deep Cave
 const LAVA_WORLDS = [3, 6];
@@ -157,7 +162,7 @@ function makeSolver(rows) {
     return rows[y][x];
   }
   function solidCh(c, key) {
-    return c === '#' || c === '=' || c === 'T' || c === '/' || c === 'v' || (c === '+' && !key);
+    return c === '#' || c === '=' || c === 'T' || c === '/' || c === 'v' || c === 'w' || (c === '+' && !key);
   }
   function solid(x, y, key) { return solidCh(at(x, y), key); }
   function free(x, y, key) {
@@ -553,7 +558,7 @@ function checkLevel(level) {
     say('a normal level must have no boss');
   }
 
-  findAll(grid, ALL_ENEMY_CH + ALL_BOSS_CH).forEach(function (e) {
+  findAll(grid, ALL_ENEMY_CH + ALL_BOSS_CH + 'mcx').forEach(function (e) {
     const under = e.y + 1 < H ? rows[e.y + 1][e.x] : '.';
     if (SOLID_SET.indexOf(under) < 0) {
       say('"' + e.ch + '" at ' + e.x + ',' + e.y + ' stands on nothing');
@@ -738,7 +743,52 @@ function checkLevel(level) {
     });
   }
 
+  if (!boss) {
+    const cageN = findAll(grid, 'c').length, bannerN = findAll(grid, 'x').length;
+    if (cageN < 2 || cageN > 4) say('wants 2 to 4 cages, found ' + cageN);
+    if (bannerN < 1 || bannerN > 3) say('wants 1 to 3 checkpoints, found ' + bannerN);
+  }
+  if (findAll(grid, 'm').length > 16) say('wants at most 16 foot soldiers');
+  if (findAll(grid, 'evt').length > 6) say('wants at most 6 barrels, tanks and falling blocks');
+  digProblems(level).forEach(say);
+
   return bad;
+}
+
+/* Everything that can break may break. The flag, the gems and the key must
+   still be in reach after any dig and any chain of bangs. The saved maps
+   get the same test, plus a trap test, from tools/checklevels.cjs. */
+function digProblems(level) {
+  const out = [];
+  const rows = level.rows, H = rows.length, W = rows[0].length;
+  const grid = toGrid(rows);
+  const index = level.index || 0;
+  const mask = terrain.protection(rows, level.boss, level.kind);
+  const must = findAll(grid, 'gk');
+  for (let pattern = 0; pattern < 4; pattern++) {
+    const dug = toGrid(rows);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const noise = ((Math.imul(x + index * 41, 73856093) ^ Math.imul(y + 17, 19349663)) >>> 0) % 100;
+        if (terrain.canBreak(dug, mask, x, y) && (pattern === 0 || noise < pattern * 23)) dug[y][x] = '.';
+      }
+    }
+    const base = dug.map(function (r) { return r.join(''); });
+    const shots = [base];
+    const n = findAll(grid, 'evt').length;
+    for (let triggers = 1; n && n <= 6 && triggers < (1 << n); triggers++) {
+      hazards.simulate(base, mask, triggers).snapshots.forEach(function (s) { shots.push(s); });
+    }
+    for (let i = 0; i < shots.length; i++) {
+      const route = analyse(shots[i]);
+      if (!route || !route.ok) { out.push('dig pattern ' + pattern + ' cuts off the flag'); break; }
+      if (must.some(function (it) { return !route.reachable(it.x, it.y); })) {
+        out.push('dig pattern ' + pattern + ' cuts off a gem or the key');
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -773,6 +823,51 @@ function segLava(rng) {
   for (let i = 0; i < n; i++) {
     for (let y = RUN_FLOOR; y < RUN_H; y++) g[y][3 + i] = '~';
   }
+  return g;
+}
+
+/* A rope bridge over a hole. Burn it or blast it and whatever stands on it
+   falls in. The hole is narrow enough to jump when the bridge is gone. */
+function segBridge(rng) {
+  const g = segGap(rng);
+  for (let x = 0; x < g[0].length; x++) if (g[RUN_FLOOR][x] === '.') g[RUN_FLOOR][x] = 'w';
+  return g;
+}
+
+function segLavaBridge(rng) {
+  const g = segLava(rng);
+  for (let x = 0; x < g[0].length; x++) if (g[RUN_FLOOR][x] === '~') g[RUN_FLOOR][x] = 'w';
+  return g;
+}
+
+/* A low hut with no door. Cut, dig or blast a way in. Climb over the roof
+   to go past it. */
+function segBunker(rng) {
+  const g = segBase(14);
+  for (let x = 3; x <= 10; x++) g[11][x] = '#';
+  for (let y = 12; y <= 13; y++) { g[y][3] = '#'; g[y][10] = '#'; }
+  g[13][3] = '/';
+  g[13][10] = '/';
+  const inside = rng() < 0.55 ? 'cage' : 'pack';
+  if (inside === 'cage') {
+    g[13][6] = 'c';
+    g[13][8] = 'm';
+  } else {
+    g[13][5] = 'm'; g[13][6] = 'm'; g[13][8] = 'm';
+    if (rng() < 0.6) g[13][7] = rng() < 0.4 ? 't' : 'e';
+  }
+  g[10][5] = 'o'; g[10][6] = 'o'; g[10][7] = 'o';
+  return g;
+}
+
+/* A thick wall. Jump it, or go straight through it. */
+function segWall(rng) {
+  const g = segBase(11);
+  const tall = irnd(rng, 2, 3);
+  for (let y = RUN_STAND - tall + 1; y <= RUN_STAND; y++) { g[y][4] = '#'; g[y][5] = '#'; }
+  g[RUN_STAND][4] = '/';
+  g[RUN_STAND][7] = 'm';
+  g[RUN_STAND][8] = 'm';
   return g;
 }
 
@@ -935,6 +1030,32 @@ function spread(rng, spots, want, minD) {
 
 function used(grid, s) { return grid[s.y][s.x] !== '.'; }
 
+/* Cages and checkpoint banners go on free, reachable floor. Banners are
+   spread along the route by how far the solver had to walk to reach them. */
+function addRescues(rng, grid, solve, wantCages, wantBanners) {
+  const W = grid[0].length, H = grid.length;
+  const spots = restSpots(grid, solve, 8, W - 8).filter(function (s) {
+    return !used(grid, s) && s.y > 1 && grid[s.y - 1][s.x] === '.' && grid[s.y - 2][s.x] === '.' &&
+      (s.y + 1 >= H || grid[s.y + 1][s.x] === '#');
+  });
+  let far = 0;
+  spots.forEach(function (s) { s.d = solve.distTo(s.x, s.y); if (s.d > far) far = s.d; });
+  for (let b = 1; b <= wantBanners; b++) {
+    const aim = far * b / (wantBanners + 1);
+    let best = null;
+    spots.forEach(function (s) {
+      if (used(grid, s)) return;
+      if (!best || Math.abs(s.d - aim) < Math.abs(best.d - aim)) best = s;
+    });
+    if (best) grid[best.y][best.x] = 'x';
+  }
+  const need = wantCages - findAll(grid, 'c').length;
+  if (need > 0) {
+    spread(rng, spots.filter(function (s) { return !used(grid, s); }), need, 30)
+      .forEach(function (s) { grid[s.y][s.x] = 'c'; });
+  }
+}
+
 /* Ice gun boxes are a BONUS, not the level's weapon. You have to buy the ice
    gun with gems first, so a '7' box is worth nothing until you own it. That is
    why this runs LAST in every builder, after the real weapon box is already
@@ -956,11 +1077,11 @@ function buildRun(world, index, inWorld, seed) {
   const hard = inWorld === 0 ? 0 : (inWorld === 1 ? 1 : 2);
 
   const makers = [segFlat, segGap, segSpikes, segSteps, segPlat, segTower,
-    segPillar, segBlocks, segCeiling, segSpring];
-  if (LAVA_WORLDS.indexOf(world) >= 0) makers.push(segLava, segLava);
+    segPillar, segBlocks, segCeiling, segSpring, segBridge, segBunker, segWall];
+  if (LAVA_WORLDS.indexOf(world) >= 0) makers.push(segLava, segLavaBridge);
   if (world >= 1) makers.push(segSpring);
 
-  const body = [segGemBlock(rng), segGemPit(rng), segGemSpring(rng)];
+  const body = [segGemBlock(rng), segGemPit(rng), segGemSpring(rng), segBunker(rng), segBunker(rng)];
   if (world >= 1) body.push(segSpring(rng));
 
   const target = 170 + irnd(rng, 0, 45);
@@ -1033,6 +1154,15 @@ function buildRun(world, index, inWorld, seed) {
   coinSpots.forEach(function (s) { grid[s.y][s.x] = 'o'; });
 
   addIceBoxes(rng, grid, solve, 6, W - 8, rng() < 0.5 ? (rng() < 0.25 ? 2 : 1) : 0);
+
+  /* Trim the hazards to what the checker can test, furthest first. */
+  const haz = findAll(grid, 'et');
+  for (let i = haz.length - 1; i >= 3; i--) grid[haz[i].y][haz[i].x] = '.';
+  /* Not too many foot soldiers either. */
+  const men = findAll(grid, 'm');
+  for (let i = men.length - 1; i >= 14; i--) grid[men[i].y][men[i].x] = '.';
+
+  addRescues(rng, grid, solve, 2, 2);
 
   return {
     name: LEVEL_NAMES[world][inWorld], world: world, boss: false,
@@ -1537,6 +1667,13 @@ function build() {
           cand = null;
         }
         if (!cand) continue;
+        if (boss || kind === 'maze') {
+          const dg = toGrid(cand.rows);
+          const ds = analyse(cand.rows);
+          if (!ds || !ds.ok) continue;
+          addRescues(mulberry32(seed + 31), dg, ds, boss ? 1 : 2, boss ? 0 : 2);
+          cand.rows = gridRows(dg);
+        }
         const problems = checkLevel(cand);
         if (!problems.length) done = cand;
         else last = problems;
@@ -1555,34 +1692,6 @@ function build() {
 }
 
 const levels = build();
-/* Optional toys beside the route, not replacements for any old tile. */
-for (const [index, points] of [[0, [[17, 13], [19, 13]]], [7, [[7, 13], [9, 13]]]]) {
-  const grid = toGrid(levels[index].rows);
-  for (const [x, y] of points) {
-    if (grid[y][x] !== '.') { throw Error('Barrel example overlaps an existing tile at ' + index + ':' + x + ',' + y); }
-    grid[y][x] = 'e';
-  }
-  levels[index].rows = gridRows(grid);
-  const problems = checkLevel(levels[index]);
-  if (problems.length) { throw Error('Barrel example: ' + problems.join('; ')); }
-}
-for (const [index, x] of [[1, 7], [7, 8]]) {
-  const grid = toGrid(levels[index].rows);
-  for (const [y, ch] of [[11, 'v'], [12, '/']]) {
-    if (grid[y][x] !== '.') { throw Error('Falling example overlaps an existing tile at ' + index + ':' + x + ',' + y); }
-    grid[y][x] = ch;
-  }
-  if (index === 1) {
-    for (const bx of [6, 8]) {
-      if (grid[13][bx] !== '.') { throw Error('Mixed hazard example overlaps an existing tile.'); }
-      grid[13][bx] = 'e';
-    }
-  }
-  levels[index].rows = gridRows(grid);
-  const problems = checkLevel(levels[index]);
-  if (problems.length) { throw Error('Falling example: ' + problems.join('; ')); }
-}
-
 // one max up per world at most
 for (let world = 0; world < 8; world++) {
   let n = 0;
