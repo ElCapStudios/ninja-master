@@ -1138,6 +1138,7 @@
     level.protected = NinjaTerrain.protection(rows, level.boss, level.kind);
     hazards = NinjaHazards.create(rows, level.protected);
     level.damage = {};
+    level.holes = {};
     game.hitStop = 0;
     /* 'seen' remembers which fake walls you have already walked into,
        so a secret you found stays easy to see. */
@@ -1947,6 +1948,7 @@
     if (!canBreak(cx, cy)) { return false; }
     var was = level.grid[cy][cx];
     level.grid[cy][cx] = '.';
+    if (was !== 'w') { level.holes[cx + ':' + cy] = 1; }
     delete level.damage[cx + ':' + cy];
     hint.dirty = true;
     if (was === 'w') {
@@ -4109,6 +4111,7 @@
     ctx.arc(mx - 8, 42, 18, 0, Math.PI * 2);
     ctx.fill();
 
+    if (level && game.mode !== 'title') { drawSkyLife(); }
     drawHills(0.22, 214, pal.hillFar, 96, backdrop.hillFar);
     drawHills(0.46, 232, pal.hillNear, 74, backdrop.hillNear);
     drawWorldScenery();
@@ -4371,8 +4374,435 @@
     });
   }
 
+  /* ---------------- how the ground looks ----------------
+     Every tile gets a number from its place on the map. The number picks
+     its stones, cracks and plants, so a level looks the same each time. */
+  function tileHash(cx, cy) {
+    var n = (Math.imul(cx, 374761393) + Math.imul(cy, 668265263)) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return (n ^ (n >>> 16)) >>> 0;
+  }
+
+  function mixHex(a, b, t) {
+    var x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+    var r = Math.round((x >> 16) + (((y >> 16) - (x >> 16)) * t));
+    var g = Math.round(((x >> 8) & 255) + ((((y >> 8) & 255) - ((x >> 8) & 255)) * t));
+    var bl = Math.round((x & 255) + (((y & 255) - (x & 255)) * t));
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
+  }
+
+  /* The extra colours of a world, worked out once from its two rock colours. */
+  function groundColours(pal) {
+    if (!pal.fx) {
+      pal.fx = {
+        earth: [pal.rock, mixHex(pal.rock, '#000000', 0.16), mixHex(pal.rock, '#000000', 0.3)],
+        stone: [mixHex(pal.rock, '#2a2e3a', 0.22), mixHex(pal.rock, '#1a1c24', 0.36), mixHex(pal.rock, '#101116', 0.5)],
+        light: mixHex(pal.rock, '#ffffff', 0.2),
+        pit: mixHex(pal.rock, '#000000', 0.42),
+        back: mixHex(pal.rock, '#000000', 0.66),
+        backDark: mixHex(pal.rock, '#000000', 0.78),
+        capLight: mixHex(pal.rockTop, '#ffffff', 0.28),
+        capDark: mixHex(pal.rockTop, '#000000', 0.25)
+      };
+    }
+    return pal.fx;
+  }
+
+  function rocky(ch) { return ch === '#' || ch === '%' || ch === '/'; }
+
+  /* Rock that cannot break is cut stone. Rock that can break is earth. */
+  function isStone(cx, cy, ch) {
+    if (ch === '#') { return !canBreak(cx, cy); }
+    /* A fake wall copies the rock beside it, so it does not stand out. */
+    var side = tileAt(cx - 1, cy) === '#' ? cx - 1 : (tileAt(cx + 1, cy) === '#' ? cx + 1 : -1);
+    return side >= 0 ? !canBreak(side, cy) : false;
+  }
+
+  function drawRock(cx, cy, x, y, ch, pal, fx) {
+    var h = tileHash(cx, cy);
+    var up = tileAt(cx, cy - 1), down = tileAt(cx, cy + 1);
+    var airU = !rocky(up), airD = !rocky(down);
+    var airL = !rocky(tileAt(cx - 1, cy)), airR = !rocky(tileAt(cx + 1, cy));
+    /* Ground gets darker the deeper it is. */
+    var depth = airU ? 0 : (rocky(tileAt(cx, cy - 2)) ? 2 : 1);
+    var stone = isStone(cx, cy, ch);
+    ctx.fillStyle = (stone ? fx.stone : fx.earth)[depth];
+    ctx.fillRect(x, y, TILE, TILE);
+    if (stone) {
+      /* hard rock: a few long cracks and flat faces, no loose stones */
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      ctx.fillRect(x + (h % 9), y + 4 + ((h >> 4) % 9), 6 + ((h >> 8) % 6), 1);
+      if (h % 3 === 0) { ctx.fillRect(x + 3 + ((h >> 12) % 10), y + 1 + ((h >> 16) % 6), 1, 6); }
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(x + ((h >> 6) % 8), y + 5 + ((h >> 4) % 9), 5, 1);
+      if (h % 4 === 1) { ctx.fillRect(x + 2 + ((h >> 10) % 8), y + 10 + ((h >> 14) % 3), 5, 2); }
+    } else {
+      /* earth: small stones, pits and a seam now and then */
+      ctx.fillStyle = fx.light;
+      ctx.fillRect(x + 1 + (h % 12), y + 4 + ((h >> 4) % 9), 2, 2);
+      ctx.fillStyle = fx.pit;
+      ctx.fillRect(x + 2 + ((h >> 8) % 11), y + 5 + ((h >> 12) % 9), 2, 1);
+      ctx.fillRect(x + 1 + ((h >> 16) % 13), y + 3 + ((h >> 20) % 11), 1, 1);
+      if (h % 5 === 0) {
+        var bx = x + 3 + ((h >> 6) % 7), by = y + 6 + ((h >> 10) % 5);
+        ctx.fillStyle = fx.pit;
+        ctx.fillRect(bx, by, 5, 4);
+        ctx.fillStyle = fx.light;
+        ctx.fillRect(bx, by, 4, 3);
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(bx, by, 3, 1);
+      } else if (h % 5 === 1) {
+        ctx.fillStyle = fx.pit;
+        ctx.fillRect(x + ((h >> 6) % 8), y + 9 + ((h >> 10) % 4), 7, 1);
+      }
+    }
+    /* Light comes from the top left. Open sides show an edge. */
+    if (airL) {
+      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      ctx.fillRect(x, y, 2, TILE);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(x, y, 1, TILE);
+    }
+    if (airR) {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x + TILE - 2, y, 2, TILE);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(x + TILE - 1, y, 1, TILE);
+    }
+    if (airD) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(x, y + TILE - 3, TILE, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(x, y + TILE - 1, TILE, 1);
+    }
+    if (airU && up !== '%') {
+      /* the top: grass, snow, sand or plate, with a ragged lower edge */
+      ctx.fillStyle = pal.rockTop;
+      ctx.fillRect(x, y, TILE, 3);
+      for (var i = 0; i < 4; i++) {
+        var drop = (h >> (i * 3)) & 3;
+        if (drop) { ctx.fillRect(x + i * 4, y + 3, 4, stone ? 1 : drop); }
+      }
+      ctx.fillStyle = fx.capDark;
+      ctx.fillRect(x + ((h >> 5) % 13), y + 2, 2, 1);
+      ctx.fillStyle = fx.capLight;
+      ctx.fillRect(x, y, TILE, 1);
+    }
+  }
+
+  /* Where rock was dug or blown out, the dark inside of the hill shows. */
+  function drawHole(cx, cy, x, y, fx) {
+    var n = 0, all = 0, d;
+    var near = [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]];
+    for (d = 0; d < 4; d++) {
+      var t = tileAt(near[d][0], near[d][1]);
+      if (rocky(t)) { n++; all++; }
+      else if (level.holes[near[d][0] + ':' + near[d][1]]) { all++; }
+    }
+    if (n < 2 && all < 4) { return; }
+    var h = tileHash(cx, cy);
+    ctx.fillStyle = fx.back;
+    ctx.fillRect(x, y, TILE, TILE);
+    ctx.fillStyle = fx.backDark;
+    ctx.fillRect(x + (h % 11), y + 2 + ((h >> 4) % 11), 4, 2);
+    ctx.fillRect(x + ((h >> 8) % 13), y + ((h >> 12) % 13), 2, 3);
+    if (rocky(tileAt(cx, cy - 1))) {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(x, y, TILE, 3);
+    }
+    if (rocky(tileAt(cx - 1, cy))) {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(x, y, 2, TILE);
+    }
+  }
+
+  /* Plants and small things on top of the ground, and things that hang
+     under it. They are only pictures. Nothing here can be touched. */
+  function drawGroundLife() {
+    var w = clamp(game.world || 0, 0, WORLDS.length - 1);
+    var pal = level.pal, fx = groundColours(pal);
+    var c0 = Math.max(0, Math.floor(cam.x / TILE) - 1);
+    var c1 = Math.min(level.w - 1, Math.floor((cam.x + VIEW_W) / TILE) + 1);
+    var r0 = Math.max(0, Math.floor(cam.y / TILE) - 1);
+    var r1 = Math.min(level.h - 1, Math.floor((cam.y + VIEW_H) / TILE) + 1);
+    var f = game.frame;
+    for (var cy = r0; cy <= r1; cy++) {
+      for (var cx = c0; cx <= c1; cx++) {
+        if (level.grid[cy][cx] !== '#') { continue; }
+        var h = tileHash(cx, cy), x = cx * TILE, y = cy * TILE;
+        var up = tileAt(cx, cy - 1), down = tileAt(cx, cy + 1);
+        if (up === '.' && cy > 0 && !level.holes[cx + ':' + (cy - 1)]) { drawTopLife(w, h, x, y, cx, f, pal, fx); }
+        if (down === '.' && cy < level.h - 1) { drawUnderLife(w, h, x, y + TILE, cx, f, pal, fx); }
+      }
+    }
+  }
+
+  /* How far a plant leans. A ninja that runs through it pushes it over. */
+  function leanAt(x, y, cx, f) {
+    var lean = Math.sin(f * 0.04 + cx * 1.7) * 1.2;
+    var who = [player, player2];
+    for (var i = 0; i < 2; i++) {
+      var p = who[i];
+      if (p && Math.abs(p.x + 5 - (x + 8)) < 11 && Math.abs(p.y + p.h - y) < 6) {
+        lean = (x + 8 > p.x + 5 ? 2 : -2);
+      }
+    }
+    return Math.round(lean);
+  }
+
+  function drawTopLife(w, h, x, y, cx, f, pal, fx) {
+    var pick = h % 12, lean, i;
+    if (w === 0 || w === 4 || w === 2) {
+      /* blades of grass, reeds or dry grass */
+      lean = leanAt(x, y, cx, f);
+      var n = w === 0 ? 4 : (pick < 5 ? 3 : 0);
+      ctx.fillStyle = w === 0 ? fx.capLight : (w === 4 ? '#8d6fd0' : '#d8b56a');
+      for (i = 0; i < n; i++) {
+        var bx = x + 1 + ((h >> (i * 4)) % 14), bh = 2 + ((h >> (i * 3 + 2)) % (w === 0 ? 3 : 5));
+        ctx.fillRect(bx, y - bh + 1, 1, bh - 1);
+        ctx.fillRect(bx + (bh > 2 ? lean : 0), y - bh, 1, 2);
+      }
+    }
+    if (w === 0) {
+      if (pick === 1 || pick === 2) {
+        var fl = leanAt(x, y, cx, f);
+        ctx.fillStyle = '#4f8a3c';
+        ctx.fillRect(x + 7, y - 5, 1, 5);
+        ctx.fillStyle = pick === 1 ? '#ffd93d' : '#ff8ad8';
+        ctx.fillRect(x + 6 + fl, y - 7, 3, 3);
+        ctx.fillStyle = '#fff5b0';
+        ctx.fillRect(x + 7 + fl, y - 6, 1, 1);
+      } else if (pick === 3) {
+        ctx.fillStyle = '#e9e1cf';
+        ctx.fillRect(x + 9, y - 3, 2, 3);
+        ctx.fillStyle = '#d2483a';
+        ctx.fillRect(x + 7, y - 5, 6, 2);
+        ctx.fillRect(x + 8, y - 6, 4, 1);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + 9, y - 5, 1, 1);
+      } else if (pick === 4) {
+        ctx.fillStyle = '#2f5d33';
+        ctx.fillRect(x + 2, y - 4, 11, 4);
+        ctx.fillRect(x + 4, y - 6, 7, 2);
+        ctx.fillStyle = '#4f8a3c';
+        ctx.fillRect(x + 4, y - 5, 3, 2);
+        ctx.fillRect(x + 9, y - 3, 2, 1);
+      }
+    } else if (w === 1) {
+      /* snow lies on everything */
+      ctx.fillStyle = '#f2fbff';
+      ctx.fillRect(x, y - 1, TILE, 2);
+      ctx.fillRect(x + 2 + (h % 5), y - 2, 6 + ((h >> 4) % 5), 1);
+      ctx.fillStyle = '#b9dff2';
+      ctx.fillRect(x + ((h >> 6) % 12), y + 1, 3, 1);
+      if (pick === 1) {
+        ctx.fillStyle = '#a9e4ff';
+        ctx.fillRect(x + 6, y - 7, 2, 6);
+        ctx.fillRect(x + 9, y - 5, 2, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + 6, y - 7, 1, 3);
+      } else if (pick === 2) {
+        ctx.fillStyle = '#5b4636';
+        ctx.fillRect(x + 8, y - 6, 1, 5);
+        ctx.fillRect(x + 6, y - 5, 2, 1);
+        ctx.fillRect(x + 9, y - 4, 2, 1);
+      }
+    } else if (w === 2) {
+      if (pick === 6) {
+        ctx.fillStyle = '#e9e1cf';
+        ctx.fillRect(x + 4, y - 2, 7, 1);
+        ctx.fillRect(x + 3, y - 3, 2, 3);
+        ctx.fillRect(x + 10, y - 3, 2, 3);
+      } else if (pick === 7) {
+        ctx.fillStyle = '#9a5f3a';
+        ctx.fillRect(x + 5, y - 6, 6, 6);
+        ctx.fillRect(x + 6, y - 8, 4, 2);
+        ctx.fillStyle = '#c98a55';
+        ctx.fillRect(x + 6, y - 5, 2, 3);
+        ctx.fillStyle = '#5b3520';
+        ctx.fillRect(x + 6, y - 8, 4, 1);
+      }
+    } else if (w === 3) {
+      /* hot cracks that glow, and sparks that float up */
+      ctx.fillStyle = 'rgba(255,' + (120 + Math.round(Math.sin(f * 0.08 + cx) * 50)) + ',30,0.85)';
+      if (pick < 4) { ctx.fillRect(x + 2 + (h >> 4) % 9, y + 1, 4, 1); ctx.fillRect(x + 4 + (h >> 4) % 9, y + 2, 1, 2); }
+      if (pick === 5) {
+        var rise = (f + (h % 60)) % 60;
+        ctx.globalAlpha = 1 - rise / 60;
+        ctx.fillStyle = '#ffc33f';
+        ctx.fillRect(x + 4 + (h >> 8) % 8 + Math.round(Math.sin(rise * 0.2) * 2), y - 2 - rise * 0.5, 1, 1);
+        ctx.globalAlpha = 1;
+      } else if (pick === 6) {
+        ctx.fillStyle = '#1b1210';
+        ctx.fillRect(x + 6, y - 6, 3, 6);
+        ctx.fillRect(x + 9, y - 4, 2, 1);
+        ctx.fillStyle = '#ff6a00';
+        ctx.fillRect(x + 7, y - 6, 1, 1);
+      }
+    } else if (w === 4) {
+      if (pick === 7) {
+        /* a stone lamp */
+        var glow = 0.5 + Math.sin(f * 0.07 + cx) * 0.2;
+        ctx.fillStyle = '#3a3350';
+        ctx.fillRect(x + 6, y - 3, 4, 3);
+        ctx.fillRect(x + 5, y - 9, 6, 2);
+        ctx.fillStyle = 'rgba(255,206,120,' + glow + ')';
+        ctx.fillRect(x + 6, y - 7, 4, 4);
+        ctx.fillStyle = 'rgba(255,206,120,' + (glow * 0.16) + ')';
+        ctx.beginPath(); ctx.arc(x + 8, y - 5, 12, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (w === 5) {
+      /* thin cloud lies on the temple stones */
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.22 + Math.sin(f * 0.03 + cx) * 0.08) + ')';
+      if (pick < 5) { ctx.fillRect(x - 2 + (h % 6), y - 2, 12, 2); ctx.fillRect(x + (h % 6), y - 3, 7, 1); }
+      if (pick === 6) {
+        lean = leanAt(x, y, cx, f);
+        ctx.fillStyle = '#e8c860';
+        ctx.fillRect(x + 5, y - 4, 1, 4);
+        ctx.fillRect(x + 8, y - 5, 1, 5);
+        ctx.fillRect(x + 8 + lean, y - 6, 1, 1);
+        ctx.fillRect(x + 11, y - 3, 1, 3);
+      }
+    } else if (w === 6) {
+      if (pick === 1 || pick === 2) {
+        /* a crystal that glows */
+        var cg = 0.6 + Math.sin(f * 0.06 + cx * 2) * 0.3;
+        var cc = pick === 1 ? '122,216,200' : '255,138,216';
+        ctx.fillStyle = 'rgba(' + cc + ',' + (cg * 0.12) + ')';
+        ctx.beginPath(); ctx.arc(x + 8, y - 4, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(' + cc + ',0.95)';
+        ctx.fillRect(x + 6, y - 7, 3, 7);
+        ctx.fillRect(x + 10, y - 4, 2, 4);
+        ctx.fillRect(x + 3, y - 3, 2, 3);
+        ctx.fillStyle = 'rgba(255,255,255,' + cg + ')';
+        ctx.fillRect(x + 6, y - 7, 1, 4);
+      } else if (pick === 3) {
+        ctx.fillStyle = '#cfd8e8';
+        ctx.fillRect(x + 8, y - 3, 1, 3);
+        ctx.fillStyle = 'rgba(140,255,220,' + (0.7 + Math.sin(f * 0.05 + cx) * 0.25) + ')';
+        ctx.fillRect(x + 6, y - 5, 5, 2);
+        ctx.fillRect(x + 7, y - 6, 3, 1);
+      }
+    } else if (w === 7) {
+      /* bolts on the plates, and a vent that puffs steam */
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(x + 2, y + 1, 1, 1);
+      ctx.fillRect(x + 13, y + 1, 1, 1);
+      if (pick === 1) {
+        ctx.fillStyle = '#2a2c36';
+        ctx.fillRect(x + 5, y - 2, 6, 2);
+        var puff = (f + (h % 90)) % 90;
+        if (puff < 40) {
+          ctx.fillStyle = 'rgba(230,236,245,' + (0.5 - puff / 80) + ')';
+          ctx.fillRect(x + 6 - puff / 12, y - 4 - puff * 0.45, 4 + puff / 6, 3 + puff / 10);
+        }
+      } else if (pick === 2) {
+        ctx.fillStyle = '#ffd93d';
+        ctx.fillRect(x, y + 1, TILE, 2);
+        ctx.fillStyle = '#191b21';
+        for (i = 0; i < 4; i++) { ctx.fillRect(x + i * 4, y + 1, 2, 2); }
+      } else if (pick === 3) {
+        ctx.fillStyle = '#4a4e5e';
+        ctx.fillRect(x + 6, y - 5, 4, 5);
+        ctx.fillStyle = '#7a8094';
+        ctx.fillRect(x + 5, y - 6, 6, 2);
+      }
+    }
+  }
+
+  function drawUnderLife(w, h, x, y, cx, f, pal, fx) {
+    var pick = (h >> 9) % 6, len, sway;
+    if (w === 0 || w === 4 || w === 2) {
+      if (pick > 1) { return; }
+      /* roots and vines */
+      len = 3 + ((h >> 3) % 8);
+      sway = Math.round(Math.sin(f * 0.03 + cx) * 1);
+      ctx.fillStyle = w === 0 ? '#3f6b35' : (w === 4 ? '#5a4690' : '#8a6a44');
+      ctx.fillRect(x + 4 + (h % 8), y, 1, len - 2);
+      ctx.fillRect(x + 4 + (h % 8) + sway, y + len - 2, 1, 2);
+      if (w === 0 && len > 6) {
+        ctx.fillStyle = '#5f9a4a';
+        ctx.fillRect(x + 3 + (h % 8) + sway, y + len - 4, 3, 1);
+      }
+    } else if (w === 1 || w === 6) {
+      if (pick > 2) { return; }
+      /* ice or stone spikes, with a drip in the cave */
+      len = 3 + ((h >> 3) % 6);
+      ctx.fillStyle = w === 1 ? '#cfefff' : fx.earth[2];
+      ctx.fillRect(x + 4 + (h % 7), y, 3, len - 2);
+      ctx.fillRect(x + 5 + (h % 7), y + len - 2, 1, 2);
+      if (w === 1) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 4 + (h % 7), y, 1, len - 2); }
+      if (w === 6 && pick === 0) {
+        var fall = (f + (h % 140)) % 140;
+        if (fall < 36) {
+          ctx.fillStyle = 'rgba(140,220,255,0.8)';
+          ctx.fillRect(x + 5 + (h % 7), y + len + fall * fall * 0.03, 1, 2);
+        }
+      }
+    } else if (w === 3) {
+      if (pick !== 0) { return; }
+      var d2 = (f + (h % 100)) % 100;
+      if (d2 < 30) {
+        ctx.fillStyle = 'rgba(255,140,40,0.9)';
+        ctx.fillRect(x + 4 + (h % 8), y + d2 * d2 * 0.04, 2, 2);
+      }
+    } else if (w === 7) {
+      if (pick !== 0) { return; }
+      /* a chain */
+      len = 4 + ((h >> 3) % 8);
+      sway = Math.round(Math.sin(f * 0.04 + cx));
+      ctx.fillStyle = '#8a93a6';
+      for (var k = 0; k < len; k += 2) { ctx.fillRect(x + 6 + (h % 5) + (k > len / 2 ? sway : 0), y + k, 1 + (k % 4 === 0 ? 1 : 0), 1); }
+    }
+  }
+
+  /* Slow clouds and a few birds or bats, far away. */
+  function drawSkyLife() {
+    var w = game.world || 0, f = game.frame, i;
+    var caveLike = w === 6 || w === 4;
+    if (!caveLike) {
+      ctx.fillStyle = w === 3 || w === 7 ? 'rgba(40,20,20,0.3)' : 'rgba(255,255,255,0.07)';
+      for (i = 0; i < 4; i++) {
+        var cxp = ((i * 150 + f * (0.05 + i * 0.012) - cam.x * 0.1) % 520 + 520) % 520 - 70;
+        var cyp = 30 + i * 22 + (i % 2) * 14;
+        ctx.beginPath();
+        ctx.arc(cxp + 10, cyp + 2, 8, 0, Math.PI * 2);
+        ctx.arc(cxp + 24, cyp - 2, 12 + i, 0, Math.PI * 2);
+        ctx.arc(cxp + 40, cyp + 1, 10, 0, Math.PI * 2);
+        ctx.arc(cxp + 54, cyp + 3, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(cxp + 8, cyp + 4, 48, 5);
+      }
+    }
+    ctx.fillStyle = caveLike ? 'rgba(20,14,30,0.75)' : 'rgba(10,14,22,0.6)';
+    for (i = 0; i < 3; i++) {
+      var bx = ((i * 190 + f * (caveLike ? 0.9 : 0.5) - cam.x * 0.15) % 640 + 640) % 640 - 40;
+      var by = 44 + i * 26 + Math.sin(f * 0.03 + i * 2) * (caveLike ? 10 : 5);
+      var flap = Math.floor((f + i * 7) / (caveLike ? 5 : 9)) % 2;
+      ctx.fillRect(bx, by, 2, 1);
+      ctx.fillRect(bx - 3, by - (flap ? 2 : 0), 3, 1);
+      ctx.fillRect(bx + 2, by - (flap ? 2 : 0), 3, 1);
+      if (!flap) { ctx.fillRect(bx - 4, by + 1, 1, 1); ctx.fillRect(bx + 5, by + 1, 1, 1); }
+    }
+  }
+
+  /* The edge of the screen is a little darker, so the middle stands out. */
+  function drawVignette() {
+    var g = ctx.createLinearGradient(0, 0, 0, 46);
+    g.addColorStop(0, 'rgba(0,0,0,0.32)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VIEW_W, 46);
+    g = ctx.createLinearGradient(0, VIEW_H - 40, 0, VIEW_H);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.3)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, VIEW_H - 40, VIEW_W, 40);
+  }
+
   function drawTiles() {
     var pal = level.pal;
+    var fx = groundColours(pal);
     var c0 = Math.max(0, Math.floor(cam.x / TILE) - 1);
     var c1 = Math.min(level.w - 1, Math.floor((cam.x + VIEW_W) / TILE) + 1);
     var r0 = Math.max(0, Math.floor(cam.y / TILE) - 1);
@@ -4380,42 +4810,25 @@
     for (var cy = r0; cy <= r1; cy++) {
       for (var cx = c0; cx <= c1; cx++) {
         var ch = level.grid[cy][cx];
-        if (ch === '.' || ch === 'v') { continue; }
+        if (ch === 'v') { continue; }
         var x = cx * TILE, y = cy * TILE;
+        if (ch === '.') {
+          if (level.holes[cx + ':' + cy]) { drawHole(cx, cy, x, y, fx); }
+          continue;
+        }
         if (ch === '#' || ch === '%') {
           /* A fake wall looks exactly the same as rock. You walk through it. */
-          ctx.fillStyle = pal.rock;
-          ctx.fillRect(x, y, TILE, TILE);
-          if (!isSolid(tileAt(cx, cy - 1)) && tileAt(cx, cy - 1) !== '%') {
-            ctx.fillStyle = pal.rockTop;
-            ctx.fillRect(x, y, TILE, 4);
-            ctx.fillStyle = 'rgba(255,255,255,0.12)';
-            ctx.fillRect(x, y, TILE, 1);
-          }
-
-          ctx.fillStyle = 'rgba(0,0,0,0.18)';
-          ctx.fillRect(x, y + TILE - 2, TILE, 2);
-          ctx.fillRect(x + TILE - 1, y, 1, TILE);
+          drawRock(cx, cy, x, y, ch, pal, fx);
           if (ch === '%' && level.seen[cy][cx]) {
             /* Once you have been inside it, a soft sparkle shows the way. */
             ctx.fillStyle = 'rgba(255,217,61,0.30)';
             ctx.fillRect(x, y, TILE, TILE);
           }
-          if (ch === '#') {
-            if (canBreak(cx, cy)) {
-              ctx.fillStyle = 'rgba(0,0,0,0.32)';
-              ctx.fillRect(x + 4, y + 6, 5, 1);
-              ctx.fillRect(x + 8, y + 7, 1, 4);
-            } else {
-              ctx.fillStyle = 'rgba(255,255,255,0.18)';
-              ctx.fillRect(x + 2, y + 12, 2, 2);
-              ctx.fillRect(x + 12, y + 12, 2, 2);
-            }
-            if (level.damage[cx + ':' + cy]) {
-              ctx.fillStyle = '#191b21';
-              ctx.fillRect(x + 6, y + 2, 2, 7);
-              ctx.fillRect(x + 8, y + 8, 4, 2);
-            }
+          if (ch === '#' && level.damage[cx + ':' + cy]) {
+            ctx.fillStyle = '#191b21';
+            ctx.fillRect(x + 6, y + 2, 2, 7);
+            ctx.fillRect(x + 8, y + 8, 4, 2);
+            ctx.fillRect(x + 3, y + 9, 3, 1);
           }
         } else if (ch === 'w') {
           /* rope bridge: planks hung on two ropes */
@@ -4488,6 +4901,12 @@
           ctx.fillStyle = '#ff6a00';
           ctx.fillRect(x, top + 2, TILE, y + TILE - top - 2);
           if (surface) {
+            /* hot air glows above it */
+            var lg = ctx.createLinearGradient(0, y - 40, 0, y + 6);
+            lg.addColorStop(0, 'rgba(255,120,30,0)');
+            lg.addColorStop(1, 'rgba(255,120,30,' + (0.2 + Math.sin(game.frame * 0.05 + cx) * 0.04) + ')');
+            ctx.fillStyle = lg;
+            ctx.fillRect(x, y - 40, TILE, 46);
             ctx.fillStyle = '#ffc33f';
             ctx.fillRect(x, top, TILE, 2);
             if ((cx + Math.floor(game.frame / 24)) % 5 === 0) {
@@ -4511,10 +4930,7 @@
           ctx.fillRect(x + 4, y + 11, 8, 2);
         } else if (ch === '/') {
           /* A cracked block breaks with one chip unless it is protected. */
-          ctx.fillStyle = pal.rock;
-          ctx.fillRect(x, y, TILE, TILE);
-          ctx.fillStyle = 'rgba(255,255,255,0.10)';
-          ctx.fillRect(x, y, TILE, 2);
+          drawRock(cx, cy, x, y, '#', pal, fx);
           ctx.fillStyle = 'rgba(0,0,0,0.55)';
           ctx.fillRect(x + 7, y + 1, 2, 5);
           ctx.fillRect(x + 4, y + 6, 2, 4);
@@ -7763,6 +8179,7 @@
     ctx.translate(-Math.round(cam.x) + sx, -Math.round(cam.y) + sy);
 
     drawTiles();
+    drawGroundLife();
     drawHazards();
     drawHint();
     drawCheckpoints();
@@ -7820,6 +8237,7 @@
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
+    drawVignette();
     drawHUD();
     if (game.mode === 'paused') { drawPause(); }
 

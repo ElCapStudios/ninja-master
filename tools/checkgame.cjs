@@ -1682,6 +1682,25 @@ Object.assign(tests, {
   }
 });
 
+Object.assign(tests, {
+  'the ground has its own look: holes stay dark, plants are only pictures': function () {
+    const g = game(); g.n.goTo(0); const X = softFloor(g);
+    assert.deepEqual(Object.keys(g.n.level.holes), []);
+    const before = JSON.stringify(g.n.level.grid);
+    g.n.cam.x = Math.max(0, X * 16 - 150); g.tick();
+    assert.equal(JSON.stringify(g.n.level.grid), before, 'drawing does not change the map');
+    assert.equal(g.t.breakBlock(X, 14), true);
+    assert.equal(g.n.level.holes[X + ':14'], 1, 'a broken block leaves a hole');
+    g.n.player.x = 40; g.n.cam.x = Math.max(0, X * 16 - 150); g.t.render();
+    const back = g.n.level.pal.fx.back;
+    assert.ok(g.draws.some(function (d) { return d[0] === 'rect' && d[1] === back && d[2] === X * 16 && d[3] === 14 * 16; }),
+      'the hole shows the dark inside of the hill');
+    g.n.goTo(0);
+    assert.deepEqual(Object.keys(g.n.level.holes), [], 'a restart mends the ground');
+    for (let lv = 0; lv < 48; lv += 6) { g.n.goTo(lv); g.tick(3); }
+  }
+});
+
 let failures = 0;
 console.log('Game source: ' + (ref || 'worktree') + ', Node ' + process.version);
 for (const [name, test] of Object.entries(tests)) {

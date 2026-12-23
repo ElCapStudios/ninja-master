@@ -48,6 +48,12 @@ A green banner is a checkpoint. It gives one heart, fills the power moves and sa
 
 In a run level, all rock above the floor can break. Fire burns a rope bridge plank by plank. A fuel tank is a barrel with a bigger bang. A foe that drops a long way is hurt. Foot soldiers run at you when they see you, and run away from a bang.
 
+## How the ground looks
+
+Rock that can break looks like earth with small stones. Rock that cannot break is darker hard rock with long cracks. Ground gets darker the deeper it is. A broken block leaves a dark hole, so you see the inside of the hill.
+
+Each world has its own plants and small things: grass, flowers and vines in Green Woods, snow and ice in Frost Peak, lamps in Shadow Fort, crystals in Deep Cave, steam vents and chains in Iron Works. They are only pictures. Grass bends when a ninja runs through it. See `drawRock`, `drawHole` and `drawGroundLife` in [`game.js`](../game.js).
+
 ## Make a level
 
 1. Select **MAKE LEVEL**. Choose a tile and paint the grid. For keyboard input, focus the grid. Use the arrows to move and Space to paint. **Undo** restores the last edit.
