@@ -375,6 +375,14 @@ function analyse(rows, opts) {
     ok: goalDist >= 0,
     goalDist: goalDist,
     reachable: function (x, y) { return best(dist, x, y) >= 0; },
+    /* places you can get to and never leave */
+    trapCount: function () {
+      let n = 0;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) if (best(dist, x, y) >= 0 && best(back, x, y) < 0) n++;
+      }
+      return n;
+    },
     distTo: function (x, y) { return best(dist, x, y); },
     detour: function (x, y) {
       const a = best(dist, x, y), b = best(back, x, y);
@@ -547,7 +555,7 @@ function checkLevel(level) {
   }
 
   if (kind === 'run') {
-    if (H !== (boss ? RUN_H : RUN_TALL)) say('a run level needs ' + (boss ? RUN_H : RUN_TALL) + ' rows, has ' + H);
+    if (H !== RUN_TALL) say('a run level needs ' + RUN_TALL + ' rows, has ' + H);
     if (boss) {
       if (W < 90 || W > 130) say('a boss level is ' + W + ' wide, wanted 90 to 130');
     } else if (W < 160 || W > 240) {
@@ -682,7 +690,7 @@ function checkLevel(level) {
       if (x < 1 || x >= W - 1) return false;
       for (let y = 0; y < H; y++) {
         const c = rows[y][x];
-        if (y >= RUN_FLOOR) { if (c !== '#') return false; continue; }
+        if (y > b.y) { if (c !== '#') return false; continue; }
         if (c === '.' || c === 'o' || c === b.ch) continue;
         return false;
       }
@@ -1044,12 +1052,12 @@ function segFort(rng) {
 
 /* Put the pieces side by side, each at its own height, so the level has
    hills and valleys. The ground under a raised piece is filled in. */
-function hillcat(rng, list) {
+function hillcat(rng, list, fixed) {
   const w = list.reduce(function (a, g) { return a + g[0].length; }, 0);
   const out = makeGrid(w, RUN_TALL, '.');
-  const lift = [];
+  const lift = fixed ? fixed.slice() : [];
   let e = 3, dir = 1;
-  list.forEach(function (g, i) {
+  if (!fixed) list.forEach(function (g, i) {
     if (i > 0) {
       if (rng() < 0.4) dir = -dir;
       const step = rng() < 0.3 ? 0 : (rng() < 0.6 ? 1 : 2);
@@ -1278,10 +1286,13 @@ function buildBoss(world, index, inWorld, seed) {
   const filler = [segFlat, segSpikes, segPlat, segPillar, segBlocks];
   parts.forEach(function (p, i) {
     runUp.push(p);
-    if (i < 2) runUp.push(filler[Math.floor(rng() * filler.length) % filler.length](rng));
+    if (i === 0) runUp.push(filler[Math.floor(rng() * filler.length) % filler.length](rng));
+    /* the boss keeps a fort or a cave on the road to its pit */
+    if (i === 1) runUp.push(rng() < 0.6 ? segFort(rng) : segCave(rng));
   });
-  let head = hcat(runUp);
-  while (head[0].length < 52) head = hcat([head, segBase(4)]);
+  let headW = runUp.reduce(function (a, g) { return a + g[0].length; }, 0);
+  while (headW < 52) { runUp.push(segBase(4)); headW += 4; }
+  const head = makeGrid(headW, 1, '.');
 
   const gateW = 2;
   const arenaW = 28 + irnd(rng, 0, 4);
@@ -1296,10 +1307,21 @@ function buildBoss(world, index, inWorld, seed) {
   const tail = segBase(tailW);
   tail[RUN_STAND][5] = 'F';
 
-  const grid = hcat([head, gate, arena, gate2, tail]);
+  /* The road comes down from the hills into the pit where the boss waits.
+     The pit, its gates and the flag are all on the low ground. */
+  const lifts = [];
+  let e = 0, dirB = 1;
+  for (let i = runUp.length - 1; i >= 0; i--) {
+    if (rng() < 0.25) dirB = -dirB;
+    e += dirB * (rng() < 0.25 ? 0 : (rng() < 0.6 ? 1 : 2));
+    if (e > LIFT - 1) { e = LIFT - 2; dirB = -1; }
+    if (e < 1) { e = 1; dirB = 1; }
+    lifts[i] = e;
+  }
+  const grid = hillcat(rng, runUp.concat([gate, arena, gate2, tail]), lifts.concat([0, 0, 0, 0]));
   const W = grid[0].length;
   const arenaX = head[0].length + gateW;
-  grid[RUN_STAND][arenaX + Math.floor(arenaW / 2)] = BOSSES[world];
+  grid[RUN_STAND + LIFT][arenaX + Math.floor(arenaW / 2)] = BOSSES[world];
 
   const solve = analyse(gridRows(grid));
   if (!solve || !solve.ok) return null;
@@ -1741,6 +1763,93 @@ function buildMaze(world, index, inWorld, seed, roomRows) {
 // main
 // ---------------------------------------------------------------------------
 
+/* A maze room is a plain box. This makes it a cave: rock hangs from the
+   roof, fills the corners, swells out of the walls and makes low mounds
+   on the floor. It only ever puts rock into empty air, one room at a time,
+   and it takes a room's rock away again if any thing in the level can no
+   longer be reached or a new trap appears. */
+function roughenMaze(rng, rows) {
+  const grid = toGrid(rows);
+  const H = grid.length, W = grid[0].length;
+  const base = analyse(rows);
+  if (!base || !base.ok) return rows;
+  const keep = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (grid[y][x] !== '.' && grid[y][x] !== '#' && base.reachable(x, y)) keep.push({ x: x, y: y });
+    }
+  }
+  const traps0 = base.trapCount();
+  const C = Math.ceil((W - 1) / ROOM_W), R = Math.round((H - 1) / ROOM_H);
+  function put(cells, x, y) {
+    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return false;
+    if (grid[y][x] !== '.') return false;
+    /* never bury the air that a thing stands in or hangs under */
+    if (grid[y + 1][x] !== '.' && grid[y + 1][x] !== '#') return false;
+    if (grid[y - 1][x] !== '.' && grid[y - 1][x] !== '#') return false;
+    cells.push({ x: x, y: y });
+    return true;
+  }
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < C; c++) {
+      const x0 = c * ROOM_W + 1, x1 = Math.min(W - 2, c * ROOM_W + ROOM_W - 1);
+      const y0 = r * ROOM_H + 1, y1 = Math.min(H - 2, r * ROOM_H + ROOM_H - 1);
+      const cells = [];
+      /* rock that hangs from the roof */
+      const hangs = irnd(rng, 1, 3);
+      for (let i = 0; i < hangs; i++) {
+        const cx = irnd(rng, x0 + 1, x1 - 1), wide = irnd(rng, 1, 3), deep = irnd(rng, 1, 4);
+        for (let dx = -wide; dx <= wide; dx++) {
+          const d = Math.max(1, deep - Math.abs(dx) - (rng() < 0.3 ? 1 : 0));
+          for (let dy = 0; dy < d; dy++) {
+            if (cx + dx < x0 || cx + dx > x1) break;
+            if (grid[y0 + dy - 1][cx + dx] !== '#' && !cells.some(function (q) { return q.x === cx + dx && q.y === y0 + dy - 1; })) break;
+            if (!put(cells, cx + dx, y0 + dy)) break;
+          }
+        }
+      }
+      /* the top corners fill in */
+      [[x0, 1], [x1, -1]].forEach(function (side) {
+        if (rng() < 0.25) return;
+        const size = irnd(rng, 2, 4);
+        for (let dy = 0; dy < size; dy++) {
+          for (let k = 0; k < size - dy; k++) {
+            const x = side[0] + side[1] * k;
+            if (grid[y0 + dy][x] !== '.') break;
+            if (!cells.some(function (q) { return q.x === x && q.y === y0 + dy; })) put(cells, x, y0 + dy);
+          }
+        }
+      });
+      /* a wall swells out */
+      if (rng() < 0.7) {
+        const left = rng() < 0.5, wx = left ? x0 : x1, top = irnd(rng, y0 + 3, y1 - 6), tall = irnd(rng, 2, 4);
+        const wallX = wx + (left ? -1 : 1);
+        for (let dy = 0; dy < tall; dy++) {
+          if (grid[top + dy][wallX] !== '#') break;
+          put(cells, wx, top + dy);
+          if (dy > 0 && dy < tall - 1 && rng() < 0.5) put(cells, wx + (left ? 1 : -1), top + dy);
+        }
+      }
+      /* a low mound on the floor */
+      if (rng() < 0.6) {
+        const mx = irnd(rng, x0 + 1, x1 - 4), wide = irnd(rng, 2, 4);
+        for (let k = 0; k < wide; k++) {
+          const x = mx + k;
+          if (x > x1 || grid[y1 + 1][x] !== '#' || grid[y1][x] !== '.' || grid[y1 - 1][x] !== '.' || grid[y1 - 2][x] !== '.') break;
+          put(cells, x, y1);
+        }
+      }
+      if (!cells.length) continue;
+      cells.forEach(function (q) { grid[q.y][q.x] = '#'; });
+      const now = analyse(gridRows(grid));
+      const fine = now && now.ok && now.trapCount() <= traps0 &&
+        keep.every(function (k) { return now.reachable(k.x, k.y); });
+      if (!fine) cells.forEach(function (q) { grid[q.y][q.x] = '.'; });
+    }
+  }
+  return gridRows(grid);
+}
+
 function build() {
   const levels = [];
   for (let world = 0; world < 8; world++) {
@@ -1763,6 +1872,7 @@ function build() {
           cand = null;
         }
         if (!cand) continue;
+        if (kind === 'maze') cand.rows = roughenMaze(mulberry32(seed + 77), cand.rows);
         if (boss || kind === 'maze') {
           const dg = toGrid(cand.rows);
           const ds = analyse(cand.rows);
