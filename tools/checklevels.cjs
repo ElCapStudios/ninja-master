@@ -334,7 +334,7 @@ function checkOne(level, index) {
   const inWorld = index % 6;
   const wantBoss = inWorld === 5;
   const wantKind = (inWorld === 2 || inWorld === 4) ? 'maze' : 'run';
-  const wantH = wantKind === 'run' ? (wantBoss ? RUN_H : RUN_TALL) : ((inWorld === 4 && world >= 4) ? 51 : 34);
+  const wantH = wantKind === 'run' ? RUN_TALL : ((inWorld === 4 && world >= 4) ? 51 : 34);
 
   if (typeof level.name !== 'string' || !level.name.length) say('has no name');
   if (level.world !== world) say('says world ' + level.world + ', slot says ' + world);
@@ -462,7 +462,7 @@ function checkOne(level, index) {
       if (x < 1 || x >= W - 1) return false;
       for (let y = 0; y < H; y++) {
         const c = rows[y][x];
-        if (y >= RUN_FLOOR) { if (c !== '#') return false; continue; }
+        if (y > b.y) { if (c !== '#') return false; continue; }
         if (c === '.' || c === 'o' || c === b.ch) continue;
         return false;
       }

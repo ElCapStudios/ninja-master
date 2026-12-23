@@ -1723,8 +1723,23 @@ Object.assign(tests, {
     const T = require('../terrain.js');
     const levels = vm.runInNewContext(source('levels.js') + '; LEVELS');
     levels.forEach(function (l, i) {
-      if (l.kind !== 'run' || l.boss) return;
+      if (l.kind === 'maze') {
+        /* a maze room is a cave now, not a box: rock hangs from its roof */
+        let hang = 0;
+        for (let x = 1; x < l.rows[0].length - 1; x++) if (x % 15 !== 0 && l.rows[1][x] === '#') hang++;
+        assert.ok(hang >= 12, 'maze ' + i + ' has rock on ' + hang + ' roof tiles');
+        return;
+      }
       assert.equal(l.rows.length, 26, 'level ' + i + ' is taller than one screen');
+      if (l.boss) {
+        /* the road comes down to the boss, which waits on the low ground */
+        const col = l.rows.map(function (r) { return r.search(/[KJQDXb89]/); });
+        const by = col.findIndex(function (c) { return c >= 0; });
+        const py = l.rows.findIndex(function (r) { return r.indexOf('P') >= 0; });
+        assert.equal(by, 22, 'boss ' + i + ' stands on the low ground');
+        assert.ok(py < by, 'boss ' + i + ': the start is above the pit');
+        return;
+      }
       const tops = new Set();
       for (let x = 1; x < l.rows[0].length - 1; x++) {
         let y = l.rows.length;

@@ -50,7 +50,7 @@ In a run level, all rock above the floor can break. Fire burns a rope bridge pla
 
 ## How the ground looks
 
-A run level has hills and valleys, caves and forts. The top three tiles of the ground are earth, and you can dig them. Under the earth is hard rock. A roof, a hut or a fort can always break. A building is drawn as brick.
+A run level has hills and valleys, caves and forts. The road to a boss is the same, and it comes down to a flat pit where the boss waits. A maze room is a cave, with rock that hangs from the roof. The top three tiles of the ground are earth, and you can dig them. Under the earth is hard rock. A roof, a hut or a fort can always break. A building is drawn as brick.
 
 Rock that can break looks like earth with small stones. Rock that cannot break is darker hard rock with long cracks. Ground gets darker the deeper it is. A broken block leaves a dark hole, so you see the inside of the hill.
 
