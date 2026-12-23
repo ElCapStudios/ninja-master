@@ -1,6 +1,6 @@
 # Ninja Master
 
-[Play Ninja Master](https://elcapstudios.github.io/ninja-master/). Run, jump and dig through eight worlds with a keyboard or a touch screen. Reach the red flag to finish a level. In the last level of each world, defeat the boss instead. The [first version](https://elcapstudios.github.io/ninja-master/v1/) is also available.
+[Play Ninja Master](https://elcapstudios.github.io/ninja-master/). Run, jump, dig and blast through eight worlds with a keyboard or a touch screen. Break the cages to free new ninjas. Reach the red flag to finish a level. In the last level of each world, defeat the boss instead. The [first version](https://elcapstudios.github.io/ninja-master/v1/) is also available.
 
 ## How to play
 
@@ -14,8 +14,13 @@
 | Jump | Space. Hold for a higher jump. | JUMP |
 | Climb a ladder | Up or Down arrow | JUMP or down button |
 | Throw a star | X or Enter | STAR |
+| Sword | X or Enter when a foe is next to you | STAR when a foe is next to you |
 | Dig | Hold C. Use Up or Down to aim. | Hold DIG. Use JUMP or the down button to aim. |
+| Power move | V | POW |
+| Climb a wall | Hold toward the wall and hold jump | Hold toward the wall and hold JUMP |
 | Pause or resume | P or Escape | PAUSE or RESUME |
+
+Two people can play on one keyboard. Press **2** on the title screen, or tap **2 NINJAS**. Ninja 1 uses A and D, Space, X, C and V. Ninja 2 uses the arrow keys, K to shoot, L to dig and O for the power move. The two ninjas share the hearts.
 
 The sound button has three settings: **SOUND ON**, **NO MUSIC** (effects only) and **SOUND OFF**. The browser remembers your choice.
 

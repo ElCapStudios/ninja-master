@@ -32,6 +32,7 @@ flowchart TD
 | --- | --- |
 | A button or the screen layout | [`index.html`](../index.html) defines the controls. [`style.css`](../style.css) and [`level-editor.css`](../level-editor.css) set their size and position. |
 | Movement, menus, sound effects or drawing | In [`game.js`](../game.js), `loadLevel` reads a map. `frame` calls `update` in fixed time steps, then calls `render` to draw the result. |
+| Cages, ninjas, power moves or two players | In [`game.js`](../game.js), `openCage` swaps the ninja, `doPow` runs the power move and `asP2` runs the same player code for the second ninja. |
 | Digging, barrels or falling blocks | [`terrain.js`](../terrain.js) decides which tiles can break. [`hazards.js`](../hazards.js) uses those rules for blasts and falling blocks. The game and map checks use the same files. |
 | A campaign level | Edit [`tools/genlevels.cjs`](../tools/genlevels.cjs), not [`levels.js`](../levels.js). The browser reads the generated maps. It does not run the generator. |
 | A level in the editor | [`level-editor.js`](../level-editor.js) handles paint and test controls. [`level-data.js`](../level-data.js) checks and saves the draft. It uses [`level-rules.js`](../level-rules.js) to look for routes. `game.js` plays a copy of the draft without changing campaign progress. |
@@ -50,3 +51,4 @@ Keep the script order in `index.html`: `levels.js`, `terrain.js`, `hazards.js`, 
 - [0004: Generate campaign maps before play](decisions/0004-generate-campaign-maps.md)
 - [0005: Keep the first game at v1/](decisions/0005-keep-the-first-game.md)
 - [0006: Keep a copy for offline play](decisions/0006-keep-a-copy-for-offline-play.md)
+- [0007: Let run levels break above the floor](decisions/0007-break-runs-above-the-floor.md)

@@ -169,6 +169,10 @@
   /* ---------------- input ---------------- */
 
   var input = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
+  /* A second ninja can join on the same keyboard. It has its own keys. */
+  var input2 = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
+  var edges2 = { jump: 0, throwE: false, dig: false, pow: false };
+  var twoEdge = false;
   var pauseEdge = false;
   var digEdge = false;
   var powEdge = false;
@@ -223,6 +227,12 @@
       else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyZ') { confirmEdge = true; }
       return;
     }
+    if (e.code === 'Digit2' && !e.repeat && ['title', 'worlds', 'levels'].indexOf(game.mode) >= 0) {
+      twoEdge = true;
+      e.preventDefault();
+      return;
+    }
+    if (game.twoP && game.mode === 'play' && p2Key(e.code, true, e.repeat)) { e.preventDefault(); return; }
     if (e.code === 'KeyC') {
       if (game.mode === 'play') { input.digHeld = true; digEdge = true; e.preventDefault(); return; }
     }
@@ -250,7 +260,29 @@
     else if (KEY_THROW[e.code]) { input.throwHeld = true; throwEdge = true; confirmEdge = true; if (KEY_BACK_TOO[e.code]) { backEdge = true; } e.preventDefault(); }
   });
 
+  /* Player two: arrows to move and jump, K to shoot, L to dig, O for power. */
+  function p2Key(code, down, repeat) {
+    var hit = true;
+    if (code === 'ArrowLeft') { input2.left = down; }
+    else if (code === 'ArrowRight') { input2.right = down; }
+    else if (code === 'ArrowUp') {
+      input2.jumpHeld = down; input2.up = down;
+      if (down && !repeat) { edges2.jump = 8; }
+    } else if (code === 'ArrowDown') { input2.down = down; }
+    else if (code === 'KeyK' || code === 'Enter' || code === 'ShiftRight') {
+      input2.throwHeld = down;
+      if (down && !repeat) { edges2.throwE = true; }
+    } else if (code === 'KeyL') {
+      input2.digHeld = down;
+      if (down && !repeat) { edges2.dig = true; }
+    } else if (code === 'KeyO') {
+      if (down && !repeat) { edges2.pow = true; }
+    } else { hit = false; }
+    return hit;
+  }
+
   window.addEventListener('keyup', function (e) {
+    if (game.twoP && p2Key(e.code, false, false)) { return; }
     if (e.code === 'KeyC') { input.digHeld = false; }
     if (KEY_UP[e.code]) { input.up = false; }
     if (KEY_DOWN[e.code]) { input.down = false; }
@@ -263,6 +295,9 @@
   function releaseControls() {
     input.left = input.right = input.jumpHeld = input.throwHeld = input.digHeld = false;
     input.up = input.down = false;
+    input2.left = input2.right = input2.jumpHeld = input2.throwHeld = input2.digHeld = false;
+    input2.up = input2.down = false;
+    edges2.jump = 0;
     steering = {};
     jumpBuffer = 0;
     clearEdges();
@@ -741,6 +776,8 @@
 
   var level = null;
   var player = null;
+  var player1 = null;  /* always the first ninja */
+  var player2 = null;  /* the second ninja, or null when one person plays */
   var enemies = [];
   var coins = [];
   var powerups = [];
@@ -1127,6 +1164,37 @@
       player.weapon = lw;
       player.ammo = WEAPONS[lw].ammo;
     }
+    player1 = player;
+    player2 = null;
+    if (game.twoP) {
+      player2 = Object.assign({}, player, { x: spawn.x + 12, two: true, ninja: 'star', weapon: 'star', ammo: -1,
+        safe: { x: spawn.x, y: spawn.y } });
+    }
+  }
+
+  /* Run a piece of the game for the second ninja. Everything written for
+     "the player" then works on that ninja and on its own keys. */
+  function asP2(fn) {
+    var sp = player, si = input, sj = jumpBuffer, st = throwEdge, sd = digEdge, sw = powEdge, ss = safeSpot;
+    player = player2; input = input2; safeSpot = player2.safe;
+    jumpBuffer = edges2.jump; throwEdge = edges2.throwE; digEdge = edges2.dig; powEdge = edges2.pow;
+    try { return fn(); }
+    finally {
+      edges2.jump = jumpBuffer;
+      player = sp; input = si; jumpBuffer = sj; throwEdge = st; digEdge = sd; powEdge = sw; safeSpot = ss;
+    }
+  }
+
+  function hurtNinja(who, fromX) {
+    if (who === player) { hurtPlayer(fromX); }
+    else { asP2(function () { hurtPlayer(fromX); }); }
+  }
+
+  /* The ninja this box touches, or null. */
+  function ninjaAt(box) {
+    if (!player.dying && overlap(box, player)) { return player; }
+    if (player2 && player !== player2 && overlap(box, player2)) { return player2; }
+    return null;
   }
 
   /* After losing a heart the ninja comes back at the last safe piece of
@@ -1877,6 +1945,27 @@
 
   function killPlayer() {
     if (player.dying) { return; }
+    if (player2) {
+      /* Two ninjas: the one that fell comes straight back beside its
+         friend. The game does not stop. */
+      game.hearts--;
+      game.noHit = false;
+      game.shake = 14;
+      Sound.hurt();
+      burst(player.x + 5, Math.min(player.y, level.pxH) + 7, '#ff9a3c', 16, 4);
+      if (game.hearts <= 0 && !secondWind()) { gameOver(); return; }
+      var mate = player === player1 ? player2 : player1;
+      var back = (mate.y > level.pxH - 24 || touchesHazard(mate)) ? (level.checkpoint || spawn) : mate;
+      player.x = back.x;
+      player.y = back.y - 2;
+      player.vx = 0;
+      player.vy = -2;
+      player.dashT = 0;
+      player.onLadder = false;
+      player.invuln = 100;
+      burst(player.x + 5, player.y + 7, '#8fa7ff', 12, 3);
+      return;
+    }
     player.dying = true;
     game.hearts--;
     game.noHit = false;
@@ -2004,6 +2093,13 @@
     if (game.shake > 0) { game.shake--; }
     if (game.flash > 0) { game.flash--; }
     if (jumpBuffer > 0) { jumpBuffer--; }
+    if (edges2.jump > 0) { edges2.jump--; }
+    if (twoEdge) {
+      game.twoP = !game.twoP;
+      menu.msg = game.twoP ? 'TWO NINJAS' : 'ONE NINJA';
+      menu.msgT = 90;
+      Sound.menu();
+    }
     if (menu.msgT > 0) { menu.msgT--; }
     for (var sk in springs) { if (springs[sk] > 0) { springs[sk]--; } }
     step();
@@ -2014,6 +2110,8 @@
     pauseEdge = false;
     digEdge = false;
     powEdge = false;
+    twoEdge = false;
+    edges2.throwE = edges2.dig = edges2.pow = false;
     throwEdge = false;
     confirmEdge = false;
     navEdge = 0;
@@ -2257,6 +2355,8 @@
     NinjaHazards.tick(hazards, doBlast);
     if (NinjaHazards.fall(hazards, level.grid, hitByBlock, crumbleBlock)) { hint.dirty = true; }
     updatePlayer();
+    if (player2 && game.mode === 'play') { asP2(updatePlayer); }
+    if (game.mode !== 'play') { return; }
     updateEnemies();
     updateShurikens();
     updateBlasts();
@@ -2267,6 +2367,10 @@
     updateCoins();
     updatePowerups();
     updateKeysGemsWeapons();
+    if (player2) {
+      asP2(function () { updateCoins(); updatePowerups(); updateKeysGemsWeapons(); updateCages(); });
+      keepTogether();
+    }
     if (hint.dirty) { buildHint(); }
     updateParticles();
     updateToasts();
@@ -2284,14 +2388,15 @@
     }
 
     if (flag && flag.shutT > 0) { flag.shutT--; }
-    if (flag && overlap(player, flag) && !player.dying && boss && boss.alive) {
+    var atFlag = flag && ninjaAt(flag);
+    if (atFlag && boss && boss.alive) {
       /* No running past the boss. The flag only works once it is beaten. */
       if (!flag.shutT) {
         flag.shutT = 90;
         toastAt(flag.x - 40, flag.y - 6, 'BEAT THE BOSS FIRST', '#ff6b6b');
         Sound.deny();
       }
-    } else if (flag && overlap(player, flag) && !player.dying) {
+    } else if (atFlag) {
       game.score += 25;
       Sound.win();
       burst(flag.x + 5, flag.y + 10, '#ffd93d', 24, 4);
@@ -2306,8 +2411,26 @@
   /* The camera follows you sideways all the time. Up and down it only
      moves when you leave a calm band in the middle of the screen, so a
      normal jump does not make the whole picture bounce. */
+  /* Two ninjas share one screen. Nobody walks off the side of it, and a
+     ninja left far above or below jumps to its friend. */
+  function keepTogether() {
+    var a = player1, b = player2;
+    var lo = cam.x + 2, hi = cam.x + VIEW_W - a.w - 2;
+    if (Math.abs(a.x - b.x) > VIEW_W - 40) {
+      a.x = clamp(a.x, lo, hi);
+      b.x = clamp(b.x, lo, hi);
+    }
+    game.apartT = Math.abs(a.y - b.y) > VIEW_H - 50 ? (game.apartT || 0) + 1 : 0;
+    if (game.apartT > 80) {
+      game.apartT = 0;
+      b.x = a.x; b.y = a.y - 2; b.vx = 0; b.vy = 0; b.invuln = 60;
+      burst(b.x + 5, b.y + 7, '#8fa7ff', 12, 3);
+    }
+  }
+
   function finaleTick() {
     var p = player;
+    if (player2) { player2.onGround = false; player2.y -= 1.25; player2.x += 0.7; player2.animT++; }
     p.onGround = false;
     p.vx = 0;
     p.y -= 1.25;
@@ -2327,22 +2450,27 @@
 
   function updateCamera() {
     /* Look a little way ahead of the ninja, so you see what is coming. */
-    cam.look = (cam.look || 0) + (player.facing * 26 - (cam.look || 0)) * 0.05;
-    var tx = clamp(player.x + player.w / 2 + cam.look - VIEW_W / 2, 0, Math.max(0, level.pxW - VIEW_W));
+    var foc = player;
+    if (player2) {
+      foc = { x: (player.x + player2.x) / 2, y: (player.y + player2.y) / 2, w: player.w, h: player.h,
+        facing: player.facing, onGround: player.onGround };
+    }
+    cam.look = (cam.look || 0) + (foc.facing * 26 - (cam.look || 0)) * 0.05;
+    var tx = clamp(foc.x + foc.w / 2 + cam.look - VIEW_W / 2, 0, Math.max(0, level.pxW - VIEW_W));
     cam.x += (tx - cam.x) * 0.16;
     if (Math.abs(cam.x - tx) < 0.4) { cam.x = tx; }
 
     var maxY = Math.max(0, level.pxH - VIEW_H);
     if (maxY <= 0) { cam.y = 0; return; }
 
-    var py = player.y + player.h / 2;
-    var band = player.onGround ? 44 : 66;
+    var py = foc.y + foc.h / 2;
+    var band = foc.onGround ? 44 : 66;
     var mid = cam.y + VIEW_H / 2;
     var ty = cam.y;
     if (py < mid - band) { ty = py + band - VIEW_H / 2; }
     else if (py > mid + band) { ty = py - band - VIEW_H / 2; }
     ty = clamp(ty, 0, maxY);
-    cam.y += (ty - cam.y) * (player.onGround ? 0.14 : 0.09);
+    cam.y += (ty - cam.y) * (foc.onGround ? 0.14 : 0.09);
     if (Math.abs(cam.y - ty) < 0.4) { cam.y = ty; }
     cam.y = clamp(cam.y, 0, maxY);
   }
@@ -2367,6 +2495,14 @@
   }
 
   function updateTitle() {
+    var th = tappedAction();
+    if (th && th.act === 'twoP') {
+      game.twoP = !game.twoP;
+      Sound.menu();
+      tapPoint = null;
+      confirmEdge = false;
+      return;
+    }
     if (consumeConfirm() || tapPoint) {
       Sound.menu();
       menu.world = clamp(worldOf(Math.min(progress.max, LEVELS.length - 1)), 0, WORLDS.length - 1);
@@ -2894,8 +3030,11 @@
   }
 
   function updateEnemies() {
+    var first = player;
     for (var i = 0; i < enemies.length; i++) {
       var e = enemies[i];
+      /* With two ninjas, every other foe goes for the second one. */
+      if (player2) { player = i % 2 === 1 ? player2 : first; }
       if (!e.alive) { continue; }
       e.animT++;
       if (e.kind === 'boss' && e.raged && game.frame % 6 === 0) {
@@ -2961,6 +3100,7 @@
       if (e.ai === 'walk' && !(e.panic > 0)) { turnAtEdges(e); }
       enemyShoot(e);
     }
+    player = first;
   }
 
   /* A foot soldier walks its beat until it sees you. Then it stops for a
@@ -3765,8 +3905,9 @@
         bones.splice(i, 1);
         continue;
       }
-      if (overlap(b, player) && !player.dying) {
-        hurtPlayer(b.x);
+      var struck = ninjaAt(b);
+      if (struck) {
+        hurtNinja(struck, b.x);
         bones.splice(i, 1);
       }
     }
@@ -4363,6 +4504,13 @@
       RED = '#fff3b0';
       BELT = RED;
       TAIL = '#b8352a';
+    }
+    if (p.two) {
+      SUIT = '#2f6fb0';
+      SUIT_DARK = '#1f4a7a';
+      RED = '#ffd93d';
+      TAIL = '#c9a51e';
+      BELT = RED;
     }
     /* A freed ninja wears the colour of its weapon on its headband. */
     if (p.ninja && p.ninja !== 'star' && WEAPONS[p.ninja]) {
@@ -5006,6 +5154,16 @@
       ctx.fillRect(8 + pi * 9, y + 11, 6, 4);
     }
     text('POWER', 38, y + 15, 7, 'rgba(255,255,255,0.7)', 'left');
+    if (player2) {
+      var W2 = WEAPONS[player2.weapon] || WEAPONS.star;
+      ctx.fillStyle = 'rgba(4,6,14,0.55)';
+      ctx.fillRect(4, y + 20, 84, 12);
+      text('2: ' + W2.name, 8, y + 29, 8, W2.color, 'left');
+      for (var qi = 0; qi < POW_MAX; qi++) {
+        ctx.fillStyle = qi < player2.pow ? '#ffd93d' : 'rgba(255,255,255,0.2)';
+        ctx.fillRect(66 + qi * 7, y + 24, 5, 4);
+      }
+    }
     ctx.save();
     ctx.translate(13, y + 1);
     drawWeaponIcon(ctx, wk, -6, -6);
@@ -5073,11 +5231,16 @@
     text('Jump at a wall to kick off. Hold jump to climb it.', VIEW_W / 2, 187, 10, 'rgba(255,255,255,0.85)');
     text('TOUCH: use the round buttons', VIEW_W / 2, 203, 10, 'rgba(255,255,255,0.85)');
     text('Hold DIG to dig. Tap PAUSE to pause.', VIEW_W / 2, 215, 10, 'rgba(255,255,255,0.85)');
-    text('Break the cages. Free the ninjas. Blow it all up.', VIEW_W / 2, 232, 10, '#7ad8c8');
+    text('Break the cages. Free the ninjas. Blow it all up.', VIEW_W / 2, 230, 10, '#7ad8c8');
 
     if (Math.floor(game.frame / 30) % 2 === 0) {
-      text('PRESS SPACE  or  TAP TO START', VIEW_W / 2, 252, 13, '#ffffff');
+      text('PRESS SPACE  or  TAP TO START', VIEW_W / 2, 247, 13, '#ffffff');
     }
+    menuHits = [];
+    box(VIEW_W / 2 - 62, 254, 124, 15, game.twoP, false, '#d2bc7e');
+    text(game.twoP ? '2 NINJAS: ON  (key 2)' : '2 NINJAS: OFF  (key 2)', VIEW_W / 2, 265, 9,
+      game.twoP ? '#ffd93d' : 'rgba(255,255,255,0.75)');
+    hit(VIEW_W / 2 - 62, 254, 124, 15, 'twoP', 0);
     if (game.best > 0) {
       text('BEST: ' + game.best, VIEW_W - 8, 265, 9, 'rgba(255,255,255,0.6)', 'right');
     }
@@ -5385,6 +5548,9 @@
     }
     text('P / ESC to resume.  Arrows + Enter to choose.', 192, 222, 10, '#d0e3e5');
     text('DIG: C or DIG.  Hold UP / DOWN to aim.', 192, 243, 10, '#ffe19a');
+    if (game.twoP) {
+      text('Ninja 1: A D, Space, X, C, V.   Ninja 2: arrows, K, L, O.', 192, 258, 9, '#ffffff');
+    }
   }
 
   function drawCodeScreen() {
@@ -7417,7 +7583,12 @@
     drawCorpses();
     drawBones();
     drawShurikens();
-    if (game.mode === 'clear' && game.finale) { drawKite(player); }
+    if (game.mode === 'clear' && game.finale) { drawKite(player); if (player2) { drawKite(player2); } }
+    if (player2) {
+      drawNinja(player2);
+      text('2', Math.round(player2.x) + 5, Math.round(player2.y) - 6, 8, '#ffd93d');
+      text('1', Math.round(player.x) + 5, Math.round(player.y) - 6, 8, '#ffffff');
+    }
     if (game.mode !== 'dead') { drawNinja(player); }
     if (player.digT > 0) {
       ctx.strokeStyle = '#ffd99a';
@@ -7510,6 +7681,9 @@
     get hint() { return hint; },
     get shurikens() { return shurikens; },
     get cages() { return cages; },
+    get player2() { return player2; },
+    input2: input2,
+    setTwo: function (on) { game.twoP = !!on; },
     get checkpoints() { return checkpoints; },
     get corpses() { return corpses; },
     ninjas: NINJAS,

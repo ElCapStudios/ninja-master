@@ -1428,6 +1428,192 @@ for (const [id, name] of Object.entries(newHeadwear)) {
   };
 }
 
+/* ---- rescue, power, destruction and two-player checks ---- */
+Object.assign(tests, {
+  'a cage frees a new ninja with endless shots, full power and a heart': function () {
+    const g = game(); g.n.goTo(0);
+    assert.ok(g.n.cages.length >= 2, 'a run level holds cages');
+    g.n.game.hearts = 3;
+    const c = g.n.cages[0]; g.n.player.x = c.x; g.n.player.y = c.y; g.n.player.pow = 0;
+    g.n.player.vx = 0; g.n.input.left = g.n.input.right = false;
+    g.tick();
+    assert.equal(c.open, true);
+    assert.notEqual(g.n.player.ninja, 'star');
+    assert.equal(g.n.player.weapon, g.n.player.ninja);
+    assert.equal(g.n.player.ammo, -1, 'a freed ninja never runs out');
+    assert.equal(g.n.player.pow, 3);
+    assert.equal(g.n.game.hearts, 4);
+    const kind = g.n.player.ninja; g.n.openCage(c);
+    assert.equal(g.n.player.ninja, kind, 'an open cage does nothing more');
+  },
+  'a box weapon runs out and hands back the ninja own weapon': function () {
+    const g = game(); g.n.goTo(0); g.n.becomeNinja('laser');
+    g.n.giveWeapon('rocket'); g.n.player.ammo = 1; g.n.player.y = 40;
+    g.t.doThrow();
+    assert.equal(g.n.player.weapon, 'laser');
+    assert.equal(g.n.player.ammo, -1);
+  },
+  'the power move costs one charge and stops at zero': function () {
+    const g = game(); g.n.goTo(0); const X = softFloor(g);
+    g.n.player.x = X * 16; g.n.player.y = 13 * 16 + 1; g.n.player.facing = 1;
+    const x0 = g.n.player.x;
+    g.n.pow(); g.tick(4);
+    assert.equal(g.n.player.pow, 2);
+    assert.ok(g.n.player.x > x0 + 12, 'the star ninja dashes');
+    assert.ok(g.n.player.invuln > 0, 'a dash cannot be hurt');
+    g.n.player.pow = 0; g.n.player.powCd = 0; g.n.pow(); g.tick();
+    assert.equal(g.n.player.pow, 0);
+    for (const kind of ['shotgun', 'rocket', 'flame', 'laser', 'boomerang', 'bombs']) {
+      const h = game(); h.n.goTo(0); h.n.becomeNinja(kind); h.n.player.y = 40;
+      h.n.pow(); h.t.updatePlayer();
+      assert.ok(h.n.shurikens.length >= 3, kind + ' power fires many shots');
+      assert.equal(h.n.player.pow, 2);
+    }
+    const f = game({ v: 4, max: 3, best: 0, gems: {}, coins: 0, spentGems: 0, buys: { ice: 1 }, medals: {} });
+    f.n.goTo(0); f.n.becomeNinja('ice');
+    const foe = f.n.enemies.find(function (e) { return e.alive && e.kind !== 'boss'; });
+    f.n.player.x = foe.x - 60; f.n.player.y = foe.y; f.n.cam.x = Math.max(0, foe.x - 150); f.n.cam.y = 0;
+    f.n.pow(); f.t.updatePlayer();
+    assert.ok(foe.frozen > 0, 'the ice power freezes what is on the screen');
+  },
+  'a foe in reach gets the sword, not a shot': function () {
+    const g = game(); g.n.goTo(0);
+    const foe = g.n.enemies.find(function (e) { return e.alive && e.kind === 'zombie'; });
+    g.n.player.x = foe.x - 12; g.n.player.y = foe.y; g.n.player.facing = 1;
+    const hp = foe.hp; g.t.doThrow();
+    assert.equal(g.n.shurikens.length, 0);
+    assert.ok(!foe.alive || foe.hp < hp);
+    assert.ok(g.n.player.slashT > 0);
+    assert.ok(g.n.corpses.length === (foe.alive ? 0 : 1), 'a beaten foe flies off as a body');
+  },
+  'a checkpoint saves your place for respawn and for a retry': function () {
+    const g = game(); g.n.goTo(0);
+    const cp = g.n.checkpoints.slice().sort(function (a, b) { return a.sx - b.sx; })[0];
+    g.n.game.hearts = 2; g.n.player.pow = 0;
+    g.n.player.x = cp.sx; g.n.player.y = cp.sy; g.n.player.vx = 0; g.tick();
+    assert.equal(cp.on, true);
+    assert.equal(g.n.level.checkpoint.x, cp.sx);
+    assert.equal(g.n.game.hearts, 3);
+    assert.equal(g.n.player.pow, 3);
+    g.t.gameOver(); g.tick(45); g.key('Space');
+    assert.equal(g.n.game.mode, 'play');
+    assert.equal(g.t.spawn.x, cp.sx, 'a retry starts at the banner');
+    assert.equal(g.n.player.ninja, 'star');
+    assert.ok(g.n.checkpoints.find(function (c) { return c.sx === cp.sx; }).on);
+  },
+  'death is quick: back in play in under half a second': function () {
+    const g = game(); g.n.goTo(0);
+    g.t.killPlayer(); assert.equal(g.n.game.mode, 'dead');
+    g.tick(25); assert.equal(g.n.game.mode, 'play');
+    assert.equal(g.n.game.hearts, g.n.game.maxHearts - 1);
+  },
+  'hold jump on a wall to climb it, let go to slide': function () {
+    const g = game(); g.n.goTo(0);
+    const p = g.n.player; p.x = 0; p.y = 60; p.vy = 2; p.onGround = false;
+    g.n.input.left = true; g.n.input.jumpHeld = true; g.t.updatePlayer();
+    assert.ok(p.vy < 0, 'the ninja scrambles up');
+    const y = p.y; g.t.updatePlayer(); assert.ok(p.y < y);
+    g.n.input.jumpHeld = false; p.vy = 2; g.t.updatePlayer();
+    assert.ok(p.vy > 0 && p.vy <= 2, 'and slides when jump is let go');
+  },
+  'a rope bridge holds you up and burns away plank by plank': function () {
+    const g = game(); g.n.goTo(0); const grid = g.n.level.grid;
+    for (let x = 20; x <= 24; x++) { grid[5][x] = 'w'; }
+    assert.equal(g.win.NinjaTerrain.solid('w'), true);
+    const s = g.t.makeShot('flame', 22 * 16 + 4, 5 * 16 + 4, 0, 0); g.n.shurikens.push(s);
+    g.t.updateShurikens();
+    assert.equal(grid[5][22], '.', 'fire burns a plank');
+    g.tick(40);
+    for (let x = 20; x <= 24; x++) { assert.equal(grid[5][x], '.', 'the fire spreads to plank ' + x); }
+  },
+  'a fuel tank is a barrel with a bigger bang': function () {
+    const H = require('../hazards.js');
+    const state = H.create(['.t.', '###'], null);
+    assert.equal(state.barrels.length, 1);
+    const seen = []; H.arm(state.barrels[0]);
+    for (let i = 0; i < 60; i++) H.tick(state, function (x, y, r, d) { seen.push([r, d]); });
+    assert.deepEqual(seen, [[H.tankRadius, 5]]);
+    assert.ok(H.tankRadius > H.blastRadius);
+  },
+  'foot soldiers charge when they see you and run from a bang': function () {
+    const g = game(); g.n.goTo(0);
+    const e = g.n.enemies.find(function (m) { return m.alive && m.kind === 'grunt'; });
+    assert.ok(e, 'a run level has foot soldiers');
+    assert.equal(e.hp, 1);
+    e.dir = -1; g.n.player.x = e.x - 50; g.n.player.y = e.y; g.n.player.invuln = 999;
+    g.t.updateEnemies();
+    assert.equal(e.alert, true);
+    for (let i = 0; i < 30; i++) g.t.updateEnemies();
+    assert.ok(Math.abs(e.vx) > 1 || e.x < g.n.player.x + 40, 'it charges after the warning');
+    g.t.doBlast(e.x + 60, e.y, 30, 1);
+    assert.ok(e.panic > 0);
+    assert.equal(e.dir, -1, 'it runs away from the bang');
+  },
+  'a long drop hurts a walking foe': function () {
+    const g = game(); g.n.goTo(0); const X = softFloor(g);
+    const e = g.n.enemies.find(function (m) { return m.alive && m.kind === 'zombie'; });
+    e.x = X * 16; e.y = 4 * 16; e.vy = 0; e.dir = 1; e.speed = 0; g.n.player.x = 40;
+    for (let i = 0; i < 90 && e.alive; i++) g.t.updateEnemies();
+    assert.equal(e.alive, false, 'nine tiles is too far for a two-heart foe');
+  },
+  'the flag starts a kite escape before the next level': function () {
+    const g = game(); g.n.goTo(0);
+    g.n.player.x = g.n.flag.x; g.n.player.y = g.n.flag.y + 20; g.n.player.vx = 0; g.tick();
+    assert.equal(g.n.game.mode, 'clear');
+    assert.equal(g.n.game.finale, true);
+    const y = g.n.player.y; g.tick(20);
+    assert.ok(g.n.player.y < y, 'the ninja flies up');
+    assert.equal(g.n.progress.max, 1, 'the win is banked on the first frame');
+    g.tick(140);
+    assert.equal(g.n.game.mode, 'play');
+    assert.equal(g.n.game.level, 1);
+  },
+  'two ninjas share the level, each with its own keys': function () {
+    const g = game(); g.n.setTwo(true); g.n.goTo(0);
+    const a = g.n.player, b = g.n.player2;
+    assert.ok(b && b !== a && b.two);
+    g.tick(20);
+    const ax = a.x, bx = b.x;
+    g.win.fire('keydown', { code: 'ArrowRight' }); g.tick(10);
+    assert.equal(a.x, ax, 'the arrows do not move ninja one');
+    assert.ok(b.x > bx + 5, 'the arrows move ninja two');
+    g.win.fire('keyup', { code: 'ArrowRight' });
+    g.win.fire('keydown', { code: 'KeyD' }); g.tick(10); g.win.fire('keyup', { code: 'KeyD' });
+    assert.ok(a.x > ax + 5);
+    g.win.fire('keydown', { code: 'KeyK' }); g.tick(); g.win.fire('keyup', { code: 'KeyK' });
+    assert.equal(g.n.shurikens.length, 1, 'K is the shoot key of ninja two');
+    const hearts = g.n.game.hearts; b.y = g.n.level.pxH + 40; g.tick();
+    assert.equal(g.n.game.mode, 'play', 'a fall does not stop a two-ninja game');
+    assert.equal(g.n.game.hearts, hearts - 1);
+    assert.ok(Math.abs(b.x - a.x) < 20 && b.y < g.n.level.pxH, 'the ninja comes back beside its friend');
+    const coin = g.t.coins.find(function (c) { return !c.taken; });
+    a.x = 40; a.vx = 0; b.x = coin.x; b.y = coin.y; b.vx = b.vy = 0; b.invuln = 0;
+    const got = g.n.game.coinsGot; g.tick();
+    assert.ok(g.n.game.coinsGot > got, 'ninja two picks things up');
+    const one = game(); one.n.goTo(0);
+    assert.equal(one.n.player2, null, 'one ninja by default');
+  },
+  'key 2 on the title screen turns two ninjas on and off': function () {
+    const g = game();
+    g.key('Digit2'); assert.equal(g.n.game.twoP, true);
+    assert.equal(g.n.game.mode, 'title');
+    g.key('Digit2'); assert.equal(g.n.game.twoP, false);
+    g.tap('twoP', 0); assert.equal(g.n.game.twoP, true);
+    assert.equal(g.n.game.mode, 'title', 'the tap does not start the game');
+  },
+  'every map letter in the campaign is one the game knows': function () {
+    const g = game();
+    const known = '.#=^~T%+|/PFoHM*BRkgevcxtwm1234567ZSWVUCIGNYAELOfjKJQDXb89';
+    const levels = vm.runInNewContext(source('levels.js') + '; LEVELS');
+    levels.forEach(function (l, i) {
+      l.rows.join('').split('').forEach(function (ch) { assert.ok(known.indexOf(ch) >= 0, 'level ' + i + ' has ' + ch); });
+      g.n.goTo(i);
+      assert.equal(g.n.level.grid.some(function (r) { return r.some(function (ch) { return 'cxtmeP'.indexOf(ch) >= 0; }); }),
+        false, 'level ' + i + ' turns its things into live objects');
+    });
+  }
+});
+
 let failures = 0;
 console.log('Game source: ' + (ref || 'worktree') + ', Node ' + process.version);
 for (const [name, test] of Object.entries(tests)) {
