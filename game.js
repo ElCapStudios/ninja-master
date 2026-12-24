@@ -170,6 +170,10 @@
 
   var input = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
   /* A second ninja can join on the same keyboard. It has its own keys. */
+  /* Ninja 2 is steered by keys only. The 2 NINJAS button stays hidden until
+     a real key is pressed, so a touch screen never turns on a ninja with no
+     controls. */
+  var keyboardSeen = false;
   var input2 = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
   var edges2 = { jump: 0, throwE: false, dig: false, pow: false };
   var twoEdge = false;
@@ -211,6 +215,7 @@
        would keep running. Leave browser shortcuts to the browser. */
     if (e.metaKey) { releaseControls(); return; }
     if (e.ctrlKey && /^Key/.test(e.code)) { return; }
+    keyboardSeen = true;
     Sound.init();
     if ((e.code === 'KeyP' && game.mode !== 'code') || e.code === 'Escape') {
       e.preventDefault();
@@ -5830,10 +5835,12 @@
     box(VIEW_W / 2 - 122, 254, 108, 15, false, false, '#7ad8c8');
     text('STORY  (key 3)', VIEW_W / 2 - 68, 265, 9, 'rgba(255,255,255,0.75)');
     hit(VIEW_W / 2 - 122, 254, 108, 15, 'story', 0);
-    box(VIEW_W / 2 - 6, 254, 128, 15, game.twoP, false, '#d2bc7e');
-    text(game.twoP ? '2 NINJAS: ON  (key 2)' : '2 NINJAS: OFF  (key 2)', VIEW_W / 2 + 58, 265, 9,
-      game.twoP ? '#ffd93d' : 'rgba(255,255,255,0.75)');
-    hit(VIEW_W / 2 - 6, 254, 128, 15, 'twoP', 0);
+    if (keyboardSeen) {
+      box(VIEW_W / 2 - 6, 254, 128, 15, game.twoP, false, '#d2bc7e');
+      text(game.twoP ? '2 NINJAS: ON  (key 2)' : '2 NINJAS: OFF  (key 2)', VIEW_W / 2 + 58, 265, 9,
+        game.twoP ? '#ffd93d' : 'rgba(255,255,255,0.75)');
+      hit(VIEW_W / 2 - 6, 254, 128, 15, 'twoP', 0);
+    }
     if (game.best > 0) {
       text('BEST: ' + game.best, VIEW_W - 8, 265, 9, 'rgba(255,255,255,0.6)', 'right');
     }

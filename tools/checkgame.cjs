@@ -1596,6 +1596,18 @@ Object.assign(tests, {
     const one = game(); one.n.goTo(0);
     assert.equal(one.n.player2, null, 'one ninja by default');
   },
+  'the 2 NINJAS button stays hidden on a touch screen until a key is pressed': function () {
+    const g = game();
+    g.t.render();
+    assert.ok(!g.n.menuHits.some(function (h) { return h.act === 'twoP'; }), 'no 2 NINJAS target before a key');
+    g.node('game').fire('pointerdown', { clientX: 400, clientY: 262 });
+    g.tick();
+    assert.ok(!g.n.game.twoP, 'a touch cannot turn on a ninja that has no touch controls');
+    g.t.goMode('title');
+    g.win.fire('keydown', { code: 'ArrowRight' }); g.tick(); g.win.fire('keyup', { code: 'ArrowRight' });
+    g.t.render();
+    assert.ok(g.n.menuHits.some(function (h) { return h.act === 'twoP'; }), '2 NINJAS target after a key');
+  },
   'key 2 on the title screen turns two ninjas on and off': function () {
     const g = game();
     g.key('Digit2'); assert.equal(g.n.game.twoP, true);

@@ -20,7 +20,7 @@
 | Climb a wall | Hold toward the wall and hold jump | Hold toward the wall and hold JUMP |
 | Pause or resume | P or Escape | PAUSE or RESUME |
 
-Two people can play on one keyboard. Press **2** on the title screen, or tap **2 NINJAS**. Ninja 1 uses A and D, Space, X, C and V. Ninja 2 uses the arrow keys, K to shoot, L to dig and O for the power move. The two ninjas share the hearts.
+Two people can play on one keyboard. Press **2** on the title screen, or click **2 NINJAS**. The **2 NINJAS** button shows only after you press a key. Ninja 2 needs a keyboard, so on a touch screen with no keyboard the game stays one ninja. Ninja 1 uses A and D, Space, X, C and V. Ninja 2 uses the arrow keys, K to shoot, L to dig and O for the power move. The two ninjas share the hearts.
 
 The game tells a short story. The Iron Clan put the ninjas of the Moon Dojo in cages, and Tomo, the last ninja, goes to free them. A scene plays before the first level, before each world and at the end. Press Space or tap for the next page. Press Escape to skip. Press **3** on the title screen, or tap **STORY**, to see the start again.
 
