@@ -40,8 +40,11 @@ async function run(engine) {
   const server = site();
   server.version = 'one';
   await server.start();
-  const browser = await playwright[engine].launch({ headless: true });
+  let browser = null;
   try {
+    /* Start the browser here, so the finally below always stops the server.
+       A browser that would not start left it running, and the check never ended. */
+    browser = await playwright[engine].launch({ headless: true });
     const page = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -95,7 +98,7 @@ async function run(engine) {
     assert.equal(page.url(), home + 'v1/', 'the old game link still redirects');
     assert.deepEqual(errors, []);
     console.log('PASS ' + engine + ': plays offline, keeps progress, updates, survives a slow or broken site.');
-  } finally { await browser.close(); await server.stop(); }
+  } finally { if (browser) await browser.close(); await server.stop(); }
 }
 
 async function main() {
