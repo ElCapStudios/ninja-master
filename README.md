@@ -20,7 +20,7 @@
 | Climb a wall | Hold toward the wall and hold jump | Hold toward the wall and hold JUMP |
 | Pause or resume | P or Escape | PAUSE or RESUME |
 
-Two people can play on one keyboard. Press **2** on the title screen, or click **2 NINJAS**. The **2 NINJAS** button shows only after you press a key. Ninja 2 needs a keyboard, so on a touch screen with no keyboard the game stays one ninja. Ninja 1 uses A and D, Space, X, C and V. Ninja 2 uses the arrow keys, K to shoot, L to dig and O for the power move. The two ninjas share the hearts.
+Two people can play on one keyboard, or on one big touch screen. Press **2** on the title screen, or tap **2 NINJAS**. On a tablet held sideways, ninja 1 gets red buttons on the left and ninja 2 gets blue buttons on the right, and both can be pressed at the same time. On a phone or an upright tablet the screen is too small, so **2 NINJAS** shows only after you press a key on a keyboard. Ninja 1 uses A and D, Space, X, C and V. Ninja 2 uses the arrow keys, K to shoot, L to dig and O for the power move. The two ninjas share the hearts.
 
 The game tells a short story. The Iron Clan put the ninjas of the Moon Dojo in cages, and Tomo, the last ninja, goes to free them. A scene plays before the first level, before each world and at the end. Press Space or tap for the next page. Press Escape to skip. Press **3** on the title screen, or tap **STORY**, to see the start again.
 
@@ -70,6 +70,7 @@ For changes to the controls or screens, use the matching browser check if Playwr
 | Level editor | `node tools/checkeditor-browser.cjs` |
 | Editor, look picker and pause together | `node tools/checkintegration-browser.cjs` |
 | Offline play, or the list of game files | `node tools/checkoffline-browser.cjs` |
+| Two ninjas on a touch screen | `node tools/checktwotouch-browser.cjs` |
 
 These checks use local files, not the live site. The offline check serves them from a temporary local address. If needed, set `PLAYWRIGHT_MODULE` to an installed Playwright module. The editor check writes results to a temporary folder unless `EDITOR_ARTIFACTS` names one. The other checks save images only if `BROWSER_CHECK_OUTPUT` names a folder. Use a folder outside the repository.
 
