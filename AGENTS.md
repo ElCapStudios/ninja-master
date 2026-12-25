@@ -26,6 +26,7 @@ and WebKit is already available:
 node tools/checkcustomizer-browser.cjs
 node tools/checkeditor-browser.cjs
 node tools/checkintegration-browser.cjs
+node tools/checktwotouch-browser.cjs
 ```
 
 The browser checks open local files. See the README section "Editor and game

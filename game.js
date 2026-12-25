@@ -170,10 +170,24 @@
 
   var input = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
   /* A second ninja can join on the same keyboard. It has its own keys. */
-  /* Ninja 2 is steered by keys only. The 2 NINJAS button stays hidden until
-     a real key is pressed, so a touch screen never turns on a ninja with no
+  /* Ninja 2 is steered by keys, or by its own buttons on a big touch screen.
+     The 2 NINJAS button stays hidden until a real key is pressed or the touch
+     screen is big enough, so a small screen never turns on a ninja with no
      controls. */
   var keyboardSeen = false;
+  var touchSeen = false;
+  var twoTouchActive = false;
+  /* A big touch screen gets a second set of buttons for ninja 2 (see
+     twoTouchFits). A phone is too small for two sets, so the button stays
+     hidden there unless a keyboard is used. */
+  function touchScreen() {
+    return touchSeen || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  }
+  function twoTouchFits() {
+    return touchScreen() && window.innerWidth >= 800 && window.innerHeight >= 560 &&
+      window.innerWidth > window.innerHeight;
+  }
+  function twoNinjasAllowed() { return keyboardSeen || twoTouchFits(); }
   var input2 = { left: false, right: false, jumpHeld: false, throwHeld: false, digHeld: false, up: false, down: false };
   var edges2 = { jump: 0, throwE: false, dig: false, pow: false };
   var twoEdge = false;
@@ -310,6 +324,7 @@
     input2.up = input2.down = false;
     edges2.jump = 0;
     steering = {};
+    steering2 = {};
     jumpBuffer = 0;
     clearEdges();
     document.querySelectorAll('.held').forEach(function (el) { el.classList.remove('held'); });
@@ -323,10 +338,22 @@
     if (document.hidden && game.mode === 'play') { setPaused(true); }
   });
 
-  function bindHold(el, onDown, onUp) {
+  /* In two-ninja touch play two children press at once. Then each button
+     answers only the finger that pressed it, and a finger that slides off
+     the button lets go. Single play keeps the old behaviour. */
+  function twoTouchOn() { return twoTouchActive; }
+  function outside(el, e) {
+    var r = el.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  }
+
+  function bindHold(el, onDown, onUp, canSlide) {
     if (!el) { return; }
+    var finger = null;
     el.addEventListener('pointerdown', function (e) {
       e.preventDefault();
+      if (twoTouchOn() && finger !== null && el.classList.contains('held')) { return; }
+      finger = e.pointerId;
       Sound.init();
       if (el.setPointerCapture) { try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } }
       el.classList.add('held');
@@ -334,6 +361,8 @@
     });
     var release = function (e) {
       if (e) { e.preventDefault(); }
+      if (twoTouchOn() && (finger === null || (e && e.pointerId !== finger))) { return; }
+      finger = null;
       el.classList.remove('held');
       onUp(e);
     };
@@ -341,6 +370,11 @@
     el.addEventListener('pointercancel', release);
     el.addEventListener('lostpointercapture', release);
     el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    if (!canSlide) {
+      el.addEventListener('pointermove', function (e) {
+        if (twoTouchOn() && finger === e.pointerId && outside(el, e)) { release(e); }
+      });
+    }
   }
 
   /* One thumb can slide between left and right without lifting. Each finger
@@ -359,13 +393,21 @@
   function bindSteer(el, side, nav) {
     bindHold(el,
       function (e) { steering[e.pointerId] = side; navEdge = nav; confirmEdge = true; steer(); },
-      function (e) { delete steering[e.pointerId]; steer(); });
+      function (e) { delete steering[e.pointerId]; steer(); }, true);
     el.addEventListener('pointermove', function (e) {
       if (!steering[e.pointerId]) { return; }
       var middle = (leftBtn.getBoundingClientRect().left + rightBtn.getBoundingClientRect().right) / 2;
+      if (twoTouchOn() && outsideBoth(leftBtn, rightBtn, e)) { delete steering[e.pointerId]; steer(); return; }
       steering[e.pointerId] = e.clientX < middle ? 'left' : 'right';
       steer();
     });
+  }
+
+  /* A finger that leaves the left and right buttons lets go (two ninjas). */
+  function outsideBoth(a, b, e) {
+    var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    return e.clientX < Math.min(ra.left, rb.left) || e.clientX > Math.max(ra.right, rb.right) ||
+      e.clientY < Math.min(ra.top, rb.top) || e.clientY > Math.max(ra.bottom, rb.bottom);
   }
 
   bindSteer(leftBtn, 'left', -1);
@@ -393,6 +435,55 @@
     function () { input.down = true; navEdge = 1; },
     function () { input.down = false; });
 
+  /* Ninja 2 buttons. They feed the same inputs and one-shot presses that
+     the second ninja's keys feed (see p2Key). */
+  var left2 = document.getElementById('p2-left');
+  var right2 = document.getElementById('p2-right');
+  var steering2 = {};
+
+  function steer2() {
+    input2.left = input2.right = false;
+    for (var id in steering2) { input2[steering2[id]] = true; }
+    left2.classList.toggle('held', input2.left);
+    right2.classList.toggle('held', input2.right);
+  }
+
+  function bindSteer2(el, side) {
+    bindHold(el,
+      function (e) { steering2[e.pointerId] = side; steer2(); },
+      function (e) { delete steering2[e.pointerId]; steer2(); }, true);
+    el.addEventListener('pointermove', function (e) {
+      if (!steering2[e.pointerId]) { return; }
+      if (outsideBoth(left2, right2, e)) { delete steering2[e.pointerId]; steer2(); return; }
+      var middle = (left2.getBoundingClientRect().left + right2.getBoundingClientRect().right) / 2;
+      steering2[e.pointerId] = e.clientX < middle ? 'left' : 'right';
+      steer2();
+    });
+  }
+
+  bindSteer2(left2, 'left');
+  bindSteer2(right2, 'right');
+
+  bindHold(document.getElementById('p2-jump'),
+    function () { input2.jumpHeld = true; input2.up = true; edges2.jump = 8; },
+    function () { input2.jumpHeld = false; input2.up = false; });
+
+  bindHold(document.getElementById('p2-throw'),
+    function () { input2.throwHeld = true; edges2.throwE = true; },
+    function () { input2.throwHeld = false; });
+
+  bindHold(document.getElementById('p2-pow'),
+    function () { edges2.pow = true; },
+    function () {});
+
+  bindHold(document.getElementById('p2-dig'),
+    function () { input2.digHeld = true; edges2.dig = true; },
+    function () { input2.digHeld = false; });
+
+  bindHold(document.getElementById('p2-down'),
+    function () { input2.down = true; },
+    function () { input2.down = false; });
+
   /* Turns a real screen tap into a spot inside the 384 x 272 picture,
      so you can just touch a world or a level to choose it. */
   function canvasPoint(ev) {
@@ -414,7 +505,9 @@
   });
 
   window.addEventListener('touchstart', function () {
+    touchSeen = true;
     document.body.classList.add('touch');
+    syncTwoTouch();
   }, { once: true, passive: true });
 
   var soundBtn = document.getElementById('btn-sound');
@@ -2254,7 +2347,22 @@
     if (Sound.ac && Sound.ac.state !== 'running' && m !== 'paused') { Sound.ac.resume(); }
   }
 
+  /* Show ninja 2's buttons in two-ninja play on a big touch screen. If the
+     screen has become too small (turned upright), go back to one ninja
+     rather than leave ninja 2 with no controls. */
+  function syncTwoTouch() {
+    if (game.twoP && touchScreen() && !twoNinjasAllowed()) { game.twoP = false; }
+    var on = !!game.twoP && twoTouchFits();
+    if (on !== twoTouchActive) {
+      twoTouchActive = on;
+      document.body.classList.toggle('two-touch', on);
+      releaseControls();
+    }
+  }
+  window.addEventListener('resize', function () { syncTwoTouch(); });
+
   function syncControls() {
+    syncTwoTouch();
     var playing = game.mode === 'play';
     document.body.classList.toggle('playing', playing);
     document.body.classList.toggle('custom-testing', !!customLevel);
@@ -5835,7 +5943,7 @@
     box(VIEW_W / 2 - 122, 254, 108, 15, false, false, '#7ad8c8');
     text('STORY  (key 3)', VIEW_W / 2 - 68, 265, 9, 'rgba(255,255,255,0.75)');
     hit(VIEW_W / 2 - 122, 254, 108, 15, 'story', 0);
-    if (keyboardSeen) {
+    if (twoNinjasAllowed()) {
       box(VIEW_W / 2 - 6, 254, 128, 15, game.twoP, false, '#d2bc7e');
       text(game.twoP ? '2 NINJAS: ON  (key 2)' : '2 NINJAS: OFF  (key 2)', VIEW_W / 2 + 58, 265, 9,
         game.twoP ? '#ffd93d' : 'rgba(255,255,255,0.75)');

@@ -42,6 +42,22 @@ FORM: Extend the existing game with the requested region map and level trail.
     </div>
   </div>
 
+  <!-- Second set of touch buttons. Only shown in two-ninja play on a big
+       touch screen. Ninja 1 keeps the buttons above, on the left. -->
+  <div id="pad2" aria-label="Ninja 2 buttons">
+    <div class="pad-side pad-left">
+      <button class="btn" id="p2-left"  aria-label="Ninja 2 move left">&#9664;</button>
+      <button class="btn btn-down" id="p2-down" aria-label="Ninja 2 climb down a ladder">&#9660;</button>
+      <button class="btn" id="p2-right" aria-label="Ninja 2 move right">&#9654;</button>
+    </div>
+    <div class="pad-side pad-right">
+      <button class="btn btn-dig" id="p2-dig" aria-label="Ninja 2 dig">DIG</button>
+      <button class="btn btn-pow" id="p2-pow" aria-label="Ninja 2 power move">POW</button>
+      <button class="btn btn-throw" id="p2-throw" aria-label="Ninja 2 throw star">STAR</button>
+      <button class="btn btn-jump"  id="p2-jump"  aria-label="Ninja 2 jump">JUMP</button>
+    </div>
+  </div>
+
   <div id="topbar">
     <a class="tiny" id="link-v1" href="v1/" aria-label="Play the old version">OLD GAME V1</a>
     <button class="tiny" id="btn-editor">MAKE LEVEL</button>
